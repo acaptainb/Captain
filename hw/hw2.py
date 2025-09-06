@@ -48,7 +48,7 @@ def draw_shape(shape,size):
             t.left(120)
             t.forward(size)
             t.left(120)
-    t.done()
+    # t.done()
 
 
 
