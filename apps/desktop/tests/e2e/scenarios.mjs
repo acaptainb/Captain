@@ -111,6 +111,7 @@ export const scenarios = [
   {
     name: "shell lists 13 environments and interactive views load cleanly",
     async run(page) {
+      await page.waitFor("document.querySelector('h1')?.textContent === 'Captain'");
       assert.equal(await page.text("h1"), "Captain");
       assert.equal((await page.texts(".sidebar li")).length, 13);
       await page.clickButton("Chess & Strategy Center");

@@ -11,6 +11,8 @@
     "e2e": "node tests/e2e/run.mjs",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
+    "app:install": "node scripts/captain-updater.mjs build && node scripts/captain-updater.mjs install-shortcuts",
+    "app:watch": "node scripts/captain-updater.mjs watch",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --lib",
     "e2e:prod": "npm run build && node tests/e2e/run.mjs --prod",
     "test:desktop": "tauri build --debug --no-bundle && node tests/desktop/persistence.mjs"

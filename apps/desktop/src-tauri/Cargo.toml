@@ -33,3 +33,10 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# Used by the local auto-updater (`scripts/captain-updater.mjs`) for fast incremental rebuilds (~5-10s).
+[profile.fast]
+inherits = "release"
+codegen-units = 16
+lto = false
+incremental = true

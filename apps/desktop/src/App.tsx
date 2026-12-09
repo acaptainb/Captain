@@ -169,6 +169,15 @@ function Shell({ onLock }: { onLock: () => void }) {
     <div className={`shell${settings.motion === "reduce" ? " reduce-motion" : ""}`} style={{ zoom: settings.uiScale }}>
         <nav className="sidebar" aria-label="Environments">
           <button className={`brand ${route.kind === "home" ? "active" : ""}`} onClick={() => setRoute({ kind: "home" })}>
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 64 64" fill="none">
+              <circle cx="32" cy="32" r="18" stroke="#5b9dff" strokeWidth="5.5" />
+              <circle cx="32" cy="32" r="5.5" fill="#e7a645" />
+              <path d="M32 6v52M6 32h52M13.6 13.6l36.8 36.8M50.4 13.6L13.6 50.4" stroke="#5b9dff" strokeWidth="3.5" strokeLinecap="round" />
+              <circle cx="32" cy="6" r="3" fill="#e7a645" />
+              <circle cx="32" cy="58" r="3" fill="#e7a645" />
+              <circle cx="6" cy="32" r="3" fill="#e7a645" />
+              <circle cx="58" cy="32" r="3" fill="#e7a645" />
+            </svg>
             Captain
           </button>
           <button className="palette-hint" onClick={() => setPaletteOpen(true)}>
