@@ -9,12 +9,16 @@ import type { DrillHistoryStore } from "../modules/math-gym/history-store";
 import type { PhysicsExperiment, PhysicsStore } from "../modules/physics-lab/physics-store";
 import type { AttemptRecord, ProblemRecord } from "../modules/programming-academy/practice";
 import type { PracticeStore } from "../modules/programming-academy/practice-store";
+import type { ProofWorkspace, PutnamProblem } from "../modules/putnam-academy/putnam";
+import type { PutnamStore } from "../modules/putnam-academy/putnam-store";
 import type { PaperPortfolio } from "../modules/quant-lab/paper";
 import type { BacktestRun, Dataset, QuantStore, WalkForwardRun } from "../modules/quant-lab/quant-store";
 import type { Experiment, QuantumStore } from "../modules/quantum-studio/quantum-store";
+import type { BookRecord, Bookmark, Highlight, ReaderStore, ReadingPosition } from "../modules/reader/reader-store";
 import { elapsedMs } from "../shared/timer";
 import { type Invoke, RecordCollection } from "./records";
 import { SQLITE_BACKEND } from "./storage";
+import { objectGet, objectPut } from "./vault";
 
 export class SqliteDrillHistoryStore implements DrillHistoryStore {
   readonly backend = SQLITE_BACKEND;
@@ -160,5 +164,112 @@ export class SqliteCognitiveStore implements CognitiveStore {
   }
   listSessions() {
     return this.c.list();
+  }
+}
+
+type StoredBook = Omit<BookRecord, "original"> & { hasOriginal?: boolean };
+
+/**
+ * SQLite + encrypted object-store persistence for Reader (sprint item 5, D-045).
+ * EPUB original bytes are kept in the AEAD object store rather than inline in JSON.
+ */
+export class SqliteReaderStore implements ReaderStore {
+  readonly backend = SQLITE_BACKEND;
+  private readonly books: RecordCollection<StoredBook>;
+  private readonly positions: RecordCollection<ReadingPosition>;
+  private readonly bookmarks: RecordCollection<Bookmark>;
+  private readonly highlights: RecordCollection<Highlight>;
+
+  constructor(private readonly invoke?: Invoke) {
+    this.books = new RecordCollection("reader-books", invoke);
+    this.positions = new RecordCollection("reader-positions", invoke);
+    this.bookmarks = new RecordCollection("reader-bookmarks", invoke);
+    this.highlights = new RecordCollection("reader-highlights", invoke);
+  }
+
+  async saveBook(b: BookRecord) {
+    const { original, ...rest } = b;
+    if (original) {
+      await objectPut(b.id, original, this.invoke);
+    }
+    await this.books.put(b.id, b.lastOpenedAt, { ...rest, hasOriginal: Boolean(original) || undefined });
+  }
+
+  async getBook(id: string): Promise<BookRecord | null> {
+    const stored = await this.books.get(id);
+    if (!stored) return null;
+    const { hasOriginal, ...rest } = stored;
+    const original = hasOriginal ? ((await objectGet(id, this.invoke)) ?? undefined) : undefined;
+    return original ? { ...rest, original } : rest;
+  }
+
+  async listBooks(): Promise<BookRecord[]> {
+    const list = await this.books.list({ descending: true });
+    return list.map(({ hasOriginal: _hasOriginal, ...rest }) => rest);
+  }
+
+  savePosition(p: ReadingPosition) {
+    return this.positions.put(p.bookId, p.bookId, p);
+  }
+
+  getPosition(bookId: string) {
+    return this.positions.get(bookId);
+  }
+
+  saveBookmark(b: Bookmark) {
+    return this.bookmarks.put(b.id, `${b.bookId}#${String(b.blockIndex).padStart(8, "0")}#${b.id}`, b);
+  }
+
+  async deleteBookmark(id: string) {
+    await this.bookmarks.delete(id);
+  }
+
+  async listBookmarks(bookId: string) {
+    return (await this.bookmarks.list()).filter((b) => b.bookId === bookId).sort((a, b) => a.blockIndex - b.blockIndex);
+  }
+
+  saveHighlight(h: Highlight) {
+    return this.highlights.put(h.id, `${h.bookId}#${String(h.blockIndex).padStart(8, "0")}#${String(h.start).padStart(8, "0")}#${h.id}`, h);
+  }
+
+  async deleteHighlight(id: string) {
+    await this.highlights.delete(id);
+  }
+
+  async listHighlights(bookId: string) {
+    return (await this.highlights.list())
+      .filter((h) => h.bookId === bookId)
+      .sort((a, b) => a.blockIndex - b.blockIndex || a.start - b.start);
+  }
+}
+
+export class SqlitePutnamStore implements PutnamStore {
+  readonly backend = SQLITE_BACKEND;
+  private readonly problems: RecordCollection<PutnamProblem>;
+  private readonly workspaces: RecordCollection<ProofWorkspace>;
+
+  constructor(invoke?: Invoke) {
+    this.problems = new RecordCollection("putnam-problems", invoke);
+    this.workspaces = new RecordCollection("putnam-workspaces", invoke);
+  }
+
+  saveProblem(p: PutnamProblem) {
+    return this.problems.put(p.id, `${p.year}#${p.exam}${p.number}#${p.id}`, p);
+  }
+
+  listProblems() {
+    return this.problems.list();
+  }
+
+  saveWorkspace(w: ProofWorkspace) {
+    return this.workspaces.put(w.problemId, w.problemId, w);
+  }
+
+  getWorkspace(problemId: string) {
+    return this.workspaces.get(problemId);
+  }
+
+  listWorkspaces() {
+    return this.workspaces.list();
   }
 }

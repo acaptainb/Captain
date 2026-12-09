@@ -1,13 +1,19 @@
-//! Captain desktop host (Tauri 2). Exposes only narrow storage commands to the
-//! frontend: no shell, filesystem or network capabilities (doc 06 §5, D-003).
+//! Captain desktop host (Tauri 2). Exposes only narrow vault, storage,
+//! encrypted object-store, and loopback Ollama commands to the frontend:
+//! no shell, filesystem, or outbound internet capabilities (doc 06 §5, D-003).
 
+mod ai;
 mod storage;
-// Key hierarchy for the encrypted vault: implemented and tested, not yet wired into storage (D-045).
-#[allow(dead_code)]
 mod vault;
 
-use storage::{RecordIn, SearchEntry, SearchHit, SearchStatus, SearchText, StorageInfo, Store};
-use tauri::{Manager, State};
+use ai::{AiManager, AiMessage, AiRuntimeStatus, DEFAULT_OLLAMA_ADDR};
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use storage::{migrate_plaintext_to_encrypted, RecordIn, SearchEntry, SearchHit, SearchStatus, SearchText, StorageInfo, Store};
+use tauri::{AppHandle, Emitter, Manager, State};
+use vault::{calibrate, change_password, create, delete_object, load_object, save_object, sqlcipher_key_hex, unlock_with_password, unlock_with_recovery, SecretKey, VaultHeader};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -15,49 +21,285 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-#[tauri::command]
-fn record_put(store: State<'_, Store>, collection: String, id: String, sort_key: String, data: String, search: Option<SearchText>) -> CmdResult<()> {
-    store.put_many(&collection, &[RecordIn { id, sort_key, data, search }]).map_err(err)
+struct VaultInner {
+    store: Option<Store>,
+    dek: Option<SecretKey>,
+}
+
+pub struct VaultManager {
+    data_dir: PathBuf,
+    header_path: PathBuf,
+    db_path: PathBuf,
+    objects_dir: PathBuf,
+    inner: Mutex<VaultInner>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultStatusOut {
+    pub state: String,
+    pub has_plaintext_db: bool,
+    pub encrypted: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultCreateOut {
+    pub recovery_key: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AiChunkPayload {
+    request_id: String,
+    content: String,
+}
+
+impl VaultManager {
+    fn new(data_dir: PathBuf) -> Self {
+        let header_path = data_dir.join("vault.json");
+        let db_path = data_dir.join("captain.sqlite3");
+        let objects_dir = data_dir.join("objects");
+        Self {
+            data_dir,
+            header_path,
+            db_path,
+            objects_dir,
+            inner: Mutex::new(VaultInner { store: None, dek: None }),
+        }
+    }
+
+    fn status(&self) -> VaultStatusOut {
+        let guard = self.inner.lock().expect("vault mutex poisoned");
+        if guard.store.is_some() && guard.dek.is_some() {
+            return VaultStatusOut {
+                state: "unlocked".into(),
+                has_plaintext_db: false,
+                encrypted: true,
+            };
+        }
+        if self.header_path.exists() {
+            return VaultStatusOut {
+                state: "locked".into(),
+                has_plaintext_db: false,
+                encrypted: true,
+            };
+        }
+        VaultStatusOut {
+            state: "uninitialized".into(),
+            has_plaintext_db: self.db_path.exists(),
+            encrypted: false,
+        }
+    }
+
+    fn with_store<R>(&self, f: impl FnOnce(&Store) -> Result<R, storage::StoreError>) -> CmdResult<R> {
+        let guard = self.inner.lock().expect("vault mutex poisoned");
+        let store = guard.store.as_ref().ok_or_else(|| "vault is locked".to_string())?;
+        f(store).map_err(err)
+    }
+
+    fn with_dek<R>(&self, f: impl FnOnce(&SecretKey) -> CmdResult<R>) -> CmdResult<R> {
+        let guard = self.inner.lock().expect("vault mutex poisoned");
+        let dek = guard.dek.as_ref().ok_or_else(|| "vault is locked".to_string())?;
+        f(dek)
+    }
+
+    fn read_header(&self) -> CmdResult<VaultHeader> {
+        let raw = std::fs::read_to_string(&self.header_path).map_err(|_| "vault has not been created yet".to_string())?;
+        serde_json::from_str(&raw).map_err(|_| "vault header is unreadable".to_string())
+    }
+
+    fn write_header(&self, header: &VaultHeader) -> CmdResult<()> {
+        std::fs::create_dir_all(&self.data_dir).map_err(err)?;
+        let json = serde_json::to_string_pretty(header).map_err(err)?;
+        let tmp = self.data_dir.join("vault.json.tmp");
+        std::fs::write(&tmp, json).map_err(err)?;
+        std::fs::rename(&tmp, &self.header_path).map_err(err)?;
+        Ok(())
+    }
 }
 
 #[tauri::command]
-fn record_put_many(store: State<'_, Store>, collection: String, records: Vec<RecordIn>) -> CmdResult<()> {
-    store.put_many(&collection, &records).map_err(err)
+fn vault_status(vault: State<'_, Arc<VaultManager>>) -> VaultStatusOut {
+    vault.status()
 }
 
 #[tauri::command]
-fn record_get(store: State<'_, Store>, collection: String, id: String) -> CmdResult<Option<String>> {
-    store.get(&collection, &id).map_err(err)
+async fn vault_create(vault: State<'_, Arc<VaultManager>>, password: String) -> CmdResult<VaultCreateOut> {
+    let vm = vault.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<VaultCreateOut> {
+        if vm.header_path.exists() {
+            return Err("vault already exists".into());
+        }
+        let (kdf, _) = calibrate(Duration::from_millis(350)).map_err(err)?;
+        let created = create(&password, kdf).map_err(err)?;
+        let key_hex = sqlcipher_key_hex(&created.dek);
+        let store = if vm.db_path.exists() {
+            migrate_plaintext_to_encrypted(&vm.db_path, &key_hex).map_err(err)?
+        } else {
+            Store::open_encrypted(&vm.db_path, &key_hex).map_err(err)?
+        };
+        vm.write_header(&created.header)?;
+        let mut guard = vm.inner.lock().expect("vault mutex poisoned");
+        guard.store = Some(store);
+        guard.dek = Some(created.dek);
+        Ok(VaultCreateOut { recovery_key: created.recovery_key })
+    })
+    .await
+    .map_err(err)?
 }
 
 #[tauri::command]
-fn record_list(store: State<'_, Store>, collection: String, descending: bool, limit: Option<u32>) -> CmdResult<Vec<String>> {
-    store.list(&collection, descending, limit).map_err(err)
+async fn vault_unlock(vault: State<'_, Arc<VaultManager>>, secret: String, is_recovery: bool) -> CmdResult<()> {
+    let vm = vault.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+        let header = vm.read_header()?;
+        let dek = if is_recovery {
+            unlock_with_recovery(&header, &secret).map_err(err)?
+        } else {
+            unlock_with_password(&header, &secret).map_err(err)?
+        };
+        let key_hex = sqlcipher_key_hex(&dek);
+        let store = Store::open_encrypted(&vm.db_path, &key_hex).map_err(err)?;
+        let mut guard = vm.inner.lock().expect("vault mutex poisoned");
+        guard.store = Some(store);
+        guard.dek = Some(dek);
+        Ok(())
+    })
+    .await
+    .map_err(err)?
 }
 
 #[tauri::command]
-fn record_delete(store: State<'_, Store>, collection: String, id: String) -> CmdResult<bool> {
-    store.delete(&collection, &id).map_err(err)
+fn vault_lock(vault: State<'_, Arc<VaultManager>>) {
+    let mut guard = vault.inner.lock().expect("vault mutex poisoned");
+    guard.store = None;
+    guard.dek = None;
 }
 
 #[tauri::command]
-fn search(store: State<'_, Store>, query: String, limit: u32) -> CmdResult<Vec<SearchHit>> {
-    store.search(&query, limit).map_err(err)
+async fn vault_change_password(vault: State<'_, Arc<VaultManager>>, recovery_key: String, new_password: String) -> CmdResult<()> {
+    let vm = vault.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<()> {
+        let header = vm.read_header()?;
+        let dek = {
+            let guard = vm.inner.lock().expect("vault mutex poisoned");
+            guard.dek.clone().ok_or_else(|| "vault is locked".to_string())?
+        };
+        let next = change_password(&header, &dek, &recovery_key, &new_password, header.kdf).map_err(err)?;
+        vm.write_header(&next)?;
+        Ok(())
+    })
+    .await
+    .map_err(err)?
 }
 
 #[tauri::command]
-fn search_status(store: State<'_, Store>) -> CmdResult<Vec<SearchStatus>> {
-    store.search_status().map_err(err)
+fn object_put(vault: State<'_, Arc<VaultManager>>, id: String, bytes: Vec<u8>) -> CmdResult<()> {
+    vault.with_dek(|dek| save_object(&vault.objects_dir, dek, &id, &bytes).map_err(err))
 }
 
 #[tauri::command]
-fn search_reindex(store: State<'_, Store>, collection: String, entries: Vec<SearchEntry>) -> CmdResult<usize> {
-    store.search_reindex(&collection, &entries).map_err(err)
+fn object_get(vault: State<'_, Arc<VaultManager>>, id: String) -> CmdResult<Option<Vec<u8>>> {
+    vault.with_dek(|dek| load_object(&vault.objects_dir, dek, &id).map_err(err))
 }
 
 #[tauri::command]
-fn storage_info(store: State<'_, Store>) -> CmdResult<StorageInfo> {
-    store.info().map_err(err)
+fn object_delete(vault: State<'_, Arc<VaultManager>>, id: String) -> CmdResult<bool> {
+    vault.with_dek(|_| delete_object(&vault.objects_dir, &id).map_err(err))
+}
+
+#[tauri::command]
+fn record_put(vault: State<'_, Arc<VaultManager>>, collection: String, id: String, sort_key: String, data: String, search: Option<SearchText>) -> CmdResult<()> {
+    vault.with_store(|store| store.put_many(&collection, &[RecordIn { id, sort_key, data, search }]))
+}
+
+#[tauri::command]
+fn record_put_many(vault: State<'_, Arc<VaultManager>>, collection: String, records: Vec<RecordIn>) -> CmdResult<()> {
+    vault.with_store(|store| store.put_many(&collection, &records))
+}
+
+#[tauri::command]
+fn record_get(vault: State<'_, Arc<VaultManager>>, collection: String, id: String) -> CmdResult<Option<String>> {
+    vault.with_store(|store| store.get(&collection, &id))
+}
+
+#[tauri::command]
+fn record_list(vault: State<'_, Arc<VaultManager>>, collection: String, descending: bool, limit: Option<u32>) -> CmdResult<Vec<String>> {
+    vault.with_store(|store| store.list(&collection, descending, limit))
+}
+
+#[tauri::command]
+fn record_delete(vault: State<'_, Arc<VaultManager>>, collection: String, id: String) -> CmdResult<bool> {
+    vault.with_store(|store| store.delete(&collection, &id))
+}
+
+#[tauri::command]
+fn search(vault: State<'_, Arc<VaultManager>>, query: String, limit: u32) -> CmdResult<Vec<SearchHit>> {
+    vault.with_store(|store| store.search(&query, limit))
+}
+
+#[tauri::command]
+fn search_status(vault: State<'_, Arc<VaultManager>>) -> CmdResult<Vec<SearchStatus>> {
+    vault.with_store(|store| store.search_status())
+}
+
+#[tauri::command]
+fn search_reindex(vault: State<'_, Arc<VaultManager>>, collection: String, entries: Vec<SearchEntry>) -> CmdResult<usize> {
+    vault.with_store(|store| store.search_reindex(&collection, &entries))
+}
+
+#[tauri::command]
+fn storage_info(vault: State<'_, Arc<VaultManager>>) -> CmdResult<StorageInfo> {
+    vault.with_store(|store| store.info())
+}
+
+#[tauri::command]
+async fn ai_status() -> AiRuntimeStatus {
+    tauri::async_runtime::spawn_blocking(|| ai::probe_ollama(DEFAULT_OLLAMA_ADDR))
+        .await
+        .unwrap_or_else(|e| AiRuntimeStatus {
+            available: false,
+            provider: "none".into(),
+            endpoint: format!("http://{DEFAULT_OLLAMA_ADDR}"),
+            version: None,
+            models: Vec::new(),
+            error: Some(e.to_string()),
+        })
+}
+
+#[tauri::command]
+async fn ai_chat(
+    app: AppHandle,
+    ai_mgr: State<'_, Arc<AiManager>>,
+    request_id: String,
+    model: String,
+    messages: Vec<AiMessage>,
+    temperature: Option<f32>,
+) -> CmdResult<String> {
+    let mgr = ai_mgr.inner().clone();
+    let flag = mgr.register(&request_id);
+    let rid = request_id.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        ai::chat_ollama(DEFAULT_OLLAMA_ADDR, &model, &messages, temperature, &flag, |delta| {
+            let _ = app.emit(
+                "ai://chunk",
+                AiChunkPayload {
+                    request_id: rid.clone(),
+                    content: delta.to_string(),
+                },
+            );
+        })
+    })
+    .await
+    .map_err(err)?;
+    mgr.unregister(&request_id);
+    res
+}
+
+#[tauri::command]
+fn ai_cancel(ai_mgr: State<'_, Arc<AiManager>>, request_id: String) {
+    ai_mgr.cancel(&request_id);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -68,12 +310,11 @@ pub fn run() {
             // CAPTAIN_DATA_DIR overrides it (used by the desktop persistence test so
             // it never touches real data).
             let dir = match std::env::var_os("CAPTAIN_DATA_DIR") {
-                Some(d) if !d.is_empty() => std::path::PathBuf::from(d),
+                Some(d) if !d.is_empty() => PathBuf::from(d),
                 _ => app.path().app_data_dir()?,
             };
-            let path = dir.join("captain.sqlite3");
-            let store = Store::open(&path)?;
-            app.manage(store);
+            app.manage(Arc::new(VaultManager::new(dir)));
+            app.manage(Arc::new(AiManager::default()));
 
             // The main window is declared in tauri.conf.json with `create: false` and built
             // here, so debug builds can opt into a WebView2 DevTools port for automated tests.
@@ -97,7 +338,28 @@ pub fn run() {
             builder.build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![record_put, record_put_many, record_get, record_list, record_delete, search, search_status, search_reindex, storage_info])
+        .invoke_handler(tauri::generate_handler![
+            vault_status,
+            vault_create,
+            vault_unlock,
+            vault_lock,
+            vault_change_password,
+            object_put,
+            object_get,
+            object_delete,
+            record_put,
+            record_put_many,
+            record_get,
+            record_list,
+            record_delete,
+            search,
+            search_status,
+            search_reindex,
+            storage_info,
+            ai_status,
+            ai_chat,
+            ai_cancel,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Captain");
 }

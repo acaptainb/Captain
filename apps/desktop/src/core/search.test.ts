@@ -8,7 +8,7 @@ import { type Collection, createFakeInvoke } from "./records";
 import { MARK_END, MARK_START, markedParts, matchDocs, MAX_TITLE_CHARS, MemorySearchService, queryWords, searchSourceFor, SqliteSearchService, unmarked } from "./search";
 import { SqlitePhysicsStore, SqlitePracticeStore, SqliteQuantumStore } from "./sqlite-stores";
 
-const ALL: Collection[] = ["drill-sessions", "cp-problems", "cp-attempts", "quant-datasets", "quant-runs", "quant-walkforward", "quant-portfolios", "quantum-experiments", "physics-experiments", "cognitive-sessions"];
+const ALL: Collection[] = ["drill-sessions", "cp-problems", "cp-attempts", "quant-datasets", "quant-runs", "quant-walkforward", "quant-portfolios", "quantum-experiments", "physics-experiments", "cognitive-sessions", "reader-books", "putnam-problems"];
 const m = (w: string) => `${MARK_START}${w}${MARK_END}`;
 const doc = (id: string, title: string, body = "") => ({ collection: "cp-problems", id, title, body });
 
@@ -71,7 +71,41 @@ describe("search sources", () => {
   });
 
   it("are not defined for sensitive or free-form collections", () => {
-    for (const c of ["cp-attempts", "drill-sessions", "cognitive-sessions", "app-settings", "jobs", "reader-documents", "putnam-proofs"]) expect(searchSourceFor(c)).toBeUndefined();
+    for (const c of ["cp-attempts", "drill-sessions", "cognitive-sessions", "app-settings", "jobs", "putnam-workspaces", "reader-positions", "reader-bookmarks", "reader-highlights"]) expect(searchSourceFor(c)).toBeUndefined();
+  });
+
+  it("indexes reader books (extracting epub block text) and putnam problems without leaking topics", () => {
+    const book = searchSourceFor("reader-books")!.text({
+      id: "b1",
+      title: "Crypto Notes",
+      author: "Alice",
+      fileName: "notes.epub",
+      format: "epub",
+      sizeBytes: 100,
+      wordCount: 3,
+      blockCount: 1,
+      text: JSON.stringify({ blocks: [{ kind: "paragraph", text: "Modular arithmetic basics" }] }),
+      importedAt: "1",
+      lastOpenedAt: "1",
+    });
+    expect(book.title).toBe("Crypto Notes");
+    expect(book.body).toContain("Modular arithmetic basics");
+
+    const putnam = searchSourceFor("putnam-problems")!.text({
+      id: "p1",
+      year: 2021,
+      exam: "A",
+      number: 2,
+      topics: ["inequalities"],
+      statement: "Prove the limit exists",
+      officialUrl: null,
+      solutionUrl: null,
+      userDifficulty: null,
+      addedAt: "1",
+    });
+    expect(putnam.title).toBe("2021 A2");
+    expect(putnam.body).toBe("Prove the limit exists");
+    expect(putnam.body).not.toContain("inequalities");
   });
 });
 

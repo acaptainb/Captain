@@ -17,6 +17,12 @@ export type Collection =
   | "quantum-experiments"
   | "physics-experiments"
   | "cognitive-sessions"
+  | "reader-books"
+  | "reader-positions"
+  | "reader-bookmarks"
+  | "reader-highlights"
+  | "putnam-problems"
+  | "putnam-workspaces"
   | "app-settings"
   | "jobs";
 
@@ -85,6 +91,7 @@ export function storageInfo(invoke: Invoke = tauriInvoke as Invoke): Promise<Sql
  */
 export function createFakeInvoke(allowed: readonly Collection[]): Invoke {
   const tables = new Map<string, Map<string, { sortKey: string; data: string }>>();
+  const objects = new Map<string, number[]>();
   const index = new Map<string, MemoryDoc>();
   const key = (c: string, id: string) => `${c} ${id}`;
   const setIndex = (c: string, id: string, search: SearchText | null | undefined) => {
@@ -109,6 +116,13 @@ export function createFakeInvoke(allowed: readonly Collection[]): Invoke {
           .filter(([, t]) => t.size > 0)
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([c, t]) => ({ collection: c, records: t.size, indexed: [...t.keys()].filter((id) => index.has(key(c, id))).length }));
+      case "object_put":
+        objects.set(String(args.id), [...(args.bytes as number[])]);
+        return undefined;
+      case "object_get":
+        return objects.get(String(args.id)) ?? null;
+      case "object_delete":
+        return objects.delete(String(args.id));
     }
     const c = String(args.collection);
     const t = table(c);

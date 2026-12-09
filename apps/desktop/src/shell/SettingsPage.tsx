@@ -1,5 +1,8 @@
+import { type FormEvent, useState } from "react";
 import { COOLDOWNS_MS, UI_SCALES, useAppSettings } from "../core/app-settings";
+import { isTauri } from "../core/records";
 import { useServices } from "../core/services";
+import { AUTO_LOCK_OPTIONS, vaultChangePassword } from "../core/vault";
 import { FONT_STACKS, type ReaderSettings, SETTING_RANGES } from "../modules/reader/settings";
 
 const cooldownLabel = (ms: number) => (ms === 0 ? "No wait" : ms < 60_000 ? `${ms / 1000} seconds` : `${ms / 60_000} minute${ms === 60_000 ? "" : "s"}`);
@@ -134,9 +137,84 @@ export function SettingsPage() {
         </div>
       </section>
 
+      <section className="panel">
+        <h2>Vault & Security</h2>
+        <div className="settings-grid">
+          <label>
+            Auto-lock after inactivity
+            <select aria-label="Auto-lock after inactivity" value={s.autoLockMinutes} onChange={(e) => update({ autoLockMinutes: Number(e.target.value) })}>
+              {AUTO_LOCK_OPTIONS.map((m) => (
+                <option key={m} value={m}>
+                  {m === 0 ? "Off" : `${m} minutes`}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {isTauri() && <ChangePasswordForm />}
+      </section>
+
       <div className="actions">
         <button onClick={reset}>Reset all settings to defaults</button>
       </div>
     </div>
+  );
+}
+
+function ChangePasswordForm() {
+  const [recoveryKey, setRecoveryKey] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setStatus(null);
+    if (newPassword.length < 12) return setStatus({ ok: false, msg: "Use at least 12 characters for the new password." });
+    if (newPassword !== confirm) return setStatus({ ok: false, msg: "The new passwords do not match." });
+    setBusy(true);
+    try {
+      await vaultChangePassword(recoveryKey, newPassword);
+      setRecoveryKey("");
+      setNewPassword("");
+      setConfirm("");
+      setStatus({ ok: true, msg: "Vault password updated. Your recovery key stays the same." });
+    } catch (err) {
+      setStatus({ ok: false, msg: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="vault-change" onSubmit={(e) => void submit(e)}>
+      <h3>Change vault password</h3>
+      <p className="muted">Requires your recovery key (re-wraps your data encryption key without changing it).</p>
+      <div className="settings-grid">
+        <label>
+          Recovery key
+          <input type="text" value={recoveryKey} onChange={(e) => setRecoveryKey(e.target.value)} disabled={busy} />
+        </label>
+        <label>
+          New password (12+ characters)
+          <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} disabled={busy} />
+        </label>
+        <label>
+          Confirm new password
+          <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} disabled={busy} />
+        </label>
+      </div>
+      {status && (
+        <p className={status.ok ? "notice" : "errors"} role="status">
+          {status.msg}
+        </p>
+      )}
+      <div className="actions">
+        <button type="submit" disabled={busy || !recoveryKey.trim()}>
+          {busy ? "Updating…" : "Update vault password"}
+        </button>
+      </div>
+    </form>
   );
 }

@@ -29,6 +29,12 @@ pub const COLLECTIONS: &[&str] = &[
     "quantum-experiments",
     "physics-experiments",
     "cognitive-sessions",
+    "reader-books",
+    "reader-positions",
+    "reader-bookmarks",
+    "reader-highlights",
+    "putnam-problems",
+    "putnam-workspaces",
     "app-settings",
     "jobs",
 ];
@@ -199,6 +205,7 @@ pub struct StorageInfo {
 
 pub struct Store {
     conn: Mutex<Connection>,
+    encrypted: bool,
 }
 
 fn check_collection(c: &str) -> Result<(), StoreError> {
@@ -224,7 +231,8 @@ fn check_record(id: &str, data: &str) -> Result<(), StoreError> {
 }
 
 impl Store {
-    /// Opens (creating if needed) the database file and applies pending migrations.
+    /// Opens (creating if needed) an unencrypted database file (used by tests).
+    #[cfg(test)]
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -234,18 +242,37 @@ impl Store {
         let mode: String = conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
         debug_assert_eq!(mode.to_lowercase(), "wal");
         conn.pragma_update(None, "synchronous", "NORMAL")?;
-        Self::init(conn)
+        Self::init(conn, false)
+    }
+
+    /// Opens (creating if needed) a SQLCipher-encrypted database using a raw hex key.
+    pub fn open_encrypted(path: &Path, key_hex: &str) -> Result<Self, StoreError> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "key", key_hex)?;
+        let cipher_ver: Option<String> = conn.pragma_query_value(None, "cipher_version", |r| r.get(0)).optional()?;
+        if cipher_ver.as_deref().unwrap_or("").is_empty() {
+            return Err(StoreError::Sql(rusqlite::Error::InvalidQuery));
+        }
+        // Force header verification right away so a wrong key fails on open.
+        let _: i64 = conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
+        let mode: String = conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
+        debug_assert_eq!(mode.to_lowercase(), "wal");
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        Self::init(conn, true)
     }
 
     #[cfg(test)]
     pub fn open_in_memory() -> Result<Self, StoreError> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, false)
     }
 
-    fn init(conn: Connection) -> Result<Self, StoreError> {
+    fn init(conn: Connection, encrypted: bool) -> Result<Self, StoreError> {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        let store = Store { conn: Mutex::new(conn) };
+        let store = Store { conn: Mutex::new(conn), encrypted };
         store.migrate()?;
         Ok(store)
     }
@@ -389,10 +416,67 @@ impl Store {
             schema_version: conn.pragma_query_value(None, "user_version", |r| r.get(0))?,
             sqlite_version: rusqlite::version().to_string(),
             journal_mode: conn.pragma_query_value(None, "journal_mode", |r| r.get(0))?,
-            encrypted: false,
+            encrypted: self.encrypted,
             collections: COLLECTIONS.iter().map(|c| c.to_string()).collect(),
         })
     }
+}
+
+/// Backs up an existing plaintext SQLite database, exports all tables/indexes/triggers
+/// into a new SQLCipher-encrypted database (`sqlcipher_export`), verifies record count,
+/// replaces the original file, and removes the temporary plaintext backup.
+pub fn migrate_plaintext_to_encrypted(db_path: &Path, key_hex: &str) -> Result<Store, StoreError> {
+    let backup = db_path.with_extension("sqlite3.pre-vault.bak");
+    let tmp = db_path.with_extension("sqlite3.enc.tmp");
+    let _ = std::fs::remove_file(&tmp);
+    std::fs::copy(db_path, &backup)?;
+
+    let expected_records: i64 = {
+        let plain = Connection::open(db_path)?;
+        plain.busy_timeout(std::time::Duration::from_secs(5))?;
+        let ver: i64 = plain.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let count: i64 = plain
+            .query_row("SELECT COUNT(*) FROM records", [], |r| r.get(0))
+            .unwrap_or(0);
+        let tmp_str = tmp.to_string_lossy().replace('\'', "''");
+        let key_escaped = key_hex.replace('\'', "''");
+        // Note: key_hex is already formatted as x'...' or similar; pass via ATTACH KEY syntax.
+        let attach_sql = if key_hex.starts_with("x'") && key_hex.ends_with('\'') {
+            format!("ATTACH DATABASE '{tmp_str}' AS encrypted KEY \"{key_hex}\"")
+        } else {
+            format!("ATTACH DATABASE '{tmp_str}' AS encrypted KEY '{key_escaped}'")
+        };
+        plain.execute_batch(&format!(
+            "{attach_sql};
+             SELECT sqlcipher_export('encrypted');
+             PRAGMA encrypted.user_version = {ver};
+             DETACH DATABASE encrypted;"
+        ))?;
+        count
+    };
+
+    // Verify the exported encrypted DB opens and kept every record before replacing the original.
+    {
+        let check = Store::open_encrypted(&tmp, key_hex)?;
+        let got: i64 = check
+            .conn
+            .lock()
+            .expect("storage mutex poisoned")
+            .query_row("SELECT COUNT(*) FROM records", [], |r| r.get(0))
+            .unwrap_or(0);
+        if got != expected_records {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(StoreError::InvalidJson(format!("migration count mismatch: expected {expected_records}, got {got}")));
+        }
+    }
+
+    for suffix in ["-wal", "-shm"] {
+        let sidecar = std::path::PathBuf::from(format!("{}{}", db_path.display(), suffix));
+        let _ = std::fs::remove_file(sidecar);
+    }
+    std::fs::rename(&tmp, db_path)?;
+    let _ = std::fs::remove_file(&backup);
+    Store::open_encrypted(db_path, key_hex)
 }
 
 #[cfg(test)]
@@ -433,7 +517,7 @@ mod tests {
         let s = Store::open_in_memory().unwrap();
         s.put("quant-runs", "x", "1", "{}").unwrap();
         assert!(s.list("drill-sessions", false, None).unwrap().is_empty());
-        for bad in ["mindscape-journal", "reader-books", "records", "drill-sessions; DROP TABLE records"] {
+        for bad in ["mindscape-journal", "unknown-collection", "records", "drill-sessions; DROP TABLE records"] {
             assert!(matches!(s.put(bad, "x", "1", "{}"), Err(StoreError::UnknownCollection(_))), "{bad}");
             assert!(matches!(s.list(bad, false, None), Err(StoreError::UnknownCollection(_))));
         }
@@ -561,7 +645,7 @@ mod tests {
         assert!(s.search("ghost", 10).unwrap().is_empty());
         assert!(s.search("duplicate", 10).unwrap().is_empty());
         assert_eq!(s.search_status().unwrap()[1], SearchStatus { collection: "quantum-experiments".into(), records: 3, indexed: 3 });
-        assert!(matches!(s.search_reindex("reader-books", &[]), Err(StoreError::UnknownCollection(_))));
+        assert!(matches!(s.search_reindex("unknown-collection", &[]), Err(StoreError::UnknownCollection(_))));
     }
 
     #[test]
@@ -599,6 +683,54 @@ mod tests {
         assert_eq!(s.info().unwrap().schema_version, SCHEMA_VERSION);
         assert_eq!(s.search_status().unwrap(), vec![SearchStatus { collection: "cp-problems".into(), records: 1, indexed: 0 }]);
         drop(s);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn sqlcipher_encrypts_database_and_fts_index() {
+        let path = temp_db("sqlcipher");
+        let key1 = "x'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'";
+        let key2 = "x'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210'";
+        let secret = "CONFIDENTIAL_VAULT_TOKEN_98765";
+        {
+            let s = Store::open_encrypted(&path, key1).unwrap();
+            assert!(s.info().unwrap().encrypted);
+            s.put_many("reader-books", &[RecordIn {
+                id: "b1".into(),
+                sort_key: "1".into(),
+                data: format!("{{\"title\":\"{secret}\"}}"),
+                search: Some(SearchText { title: secret.into(), body: "private notes".into() }),
+            }]).unwrap();
+        }
+        let raw = std::fs::read(&path).unwrap();
+        assert!(!raw.windows(secret.len()).any(|w| w == secret.as_bytes()), "plaintext must not appear in encrypted DB");
+        assert!(!raw.starts_with(b"SQLite format 3\0"), "SQLCipher header must not be plaintext SQLite");
+        assert!(Store::open(&path).is_err(), "opening without key must fail");
+        assert!(Store::open_encrypted(&path, key2).is_err(), "opening with wrong key must fail");
+
+        let reopened = Store::open_encrypted(&path, key1).unwrap();
+        assert!(reopened.get("reader-books", "b1").unwrap().unwrap().contains(secret));
+        assert_eq!(ids(&reopened.search("CONFIDENTIAL", 10).unwrap()), vec!["reader-books/b1"]);
+        drop(reopened);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn migrates_plaintext_v2_database_to_sqlcipher() {
+        let path = temp_db("migrate-enc");
+        let key = "x'111122223333444455556666777788889999aaaabbbbccccddddeeeeffff0000'";
+        {
+            let s = Store::open(&path).unwrap();
+            s.put_many("cp-problems", &[indexed("p1", "Migrated Segment Tree", "Codeforces 1900C")]).unwrap();
+        }
+        let enc = migrate_plaintext_to_encrypted(&path, key).unwrap();
+        assert!(enc.info().unwrap().encrypted);
+        assert_eq!(enc.info().unwrap().schema_version, SCHEMA_VERSION);
+        assert_eq!(ids(&enc.search("migrated", 10).unwrap()), vec!["cp-problems/p1"]);
+        drop(enc);
+        let raw = std::fs::read(&path).unwrap();
+        assert!(!raw.starts_with(b"SQLite format 3\0"));
+        assert!(!path.with_extension("sqlite3.pre-vault.bak").exists());
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

@@ -2,7 +2,7 @@
 
 CAPTAIN is a Windows-first, local-first personal software environment.
 
-> **Status:** Early stage. Eight working slices exist in the desktop shell frontend: an offline arithmetic drill, a competitive-programming practice tracker (with Codeforces metadata import from a saved file), a Putnam proof workspace with LaTeX preview, a reader for local text, Markdown and DRM-free EPUB files, a quant lab that backtests your own price CSV (simulated money only), a quantum circuit studio, a physics lab with a self-checking RLC circuit experiment, and cognitive training games (N-back, Stroop). The Windows desktop app saves practice and experiment data in a local SQLite database (not encrypted yet); a browser-only view saves nothing. See [docs/STATUS.md](docs/STATUS.md).
+> **Status:** Early stage. Nine working slices exist in the desktop shell frontend: an offline arithmetic drill, a competitive-programming practice tracker (with Codeforces metadata import from a saved file), a Putnam proof workspace with LaTeX preview, a reader for local text, Markdown and DRM-free EPUB files, a quant lab that backtests your own price CSV and simulates paper trading (virtual money only), a quantum circuit studio, a physics lab with a self-checking RLC circuit experiment, cognitive training games (N-back, Stroop), and a session-only MINDSCAPE chat slice backed by a local Ollama runtime. The Windows desktop app encrypts its local SQLite database (SQLCipher + Argon2id vault) and object store; a browser-only view saves nothing. See [docs/STATUS.md](docs/STATUS.md).
 
 ## Vision
 

@@ -3,7 +3,9 @@ import type { FocusTarget } from "./core/focus";
 import type { SearchResult } from "./core/search";
 import { registry } from "./modules";
 import { AppSettingsProvider, useAppSettings } from "./core/app-settings";
+import { isTauri } from "./core/records";
 import { createServices, ServicesProvider, useServices } from "./core/services";
+import { vaultLock, vaultStatus, type VaultStatus } from "./core/vault";
 import { CommandPalette } from "./shell/CommandPalette";
 import type { Command } from "./shell/commands";
 import { Diagnostics } from "./shell/Diagnostics";
@@ -12,6 +14,7 @@ import { Home } from "./shell/Home";
 import { ModulePage } from "./shell/ModulePage";
 import { SettingsPage } from "./shell/SettingsPage";
 import { JobsIndicator } from "./shell/JobsPanel";
+import { VaultGate } from "./shell/VaultGate";
 
 /** No router dependency until routes need parameters. */
 type Route = { kind: "home" } | { kind: "diagnostics" } | { kind: "settings" } | { kind: "module"; id: string; focus?: FocusTarget; nonce?: number };
@@ -29,20 +32,55 @@ const KEYWORDS: Record<string, string[]> = {
   "quantum-studio": ["qubit", "circuit", "bloch", "entanglement", "gates"],
   "physics-lab": ["rlc", "circuit", "oscillator", "damping", "electronics"],
   "cognitive-training": ["n-back", "stroop", "memory", "attention", "game"],
+  mindscape: ["chat", "companion", "freeflow", "reflection", "ollama", "local ai"],
 };
 
 export function App() {
-  const services = useMemo(createServices, []);
+  const [vault, setVault] = useState<VaultStatus | null>(() => (isTauri() ? null : { state: "unlocked", hasPlaintextDb: false, encrypted: false }));
+  const [session, setSession] = useState(0);
+
+  const refreshVault = useCallback(async () => {
+    const s = await vaultStatus();
+    setVault(s);
+    if (s.state === "unlocked") setSession((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    void refreshVault();
+  }, [refreshVault]);
+
+  const lockNow = useCallback(async () => {
+    await vaultLock();
+    setVault({ state: "locked", hasPlaintextDb: false, encrypted: true });
+  }, []);
+
+  const services = useMemo(() => {
+    void session;
+    return createServices();
+  }, [session]);
+
+  if (!vault) {
+    return (
+      <div className="vault-gate">
+        <p className="muted">Opening Captain…</p>
+      </div>
+    );
+  }
+  if (vault.state !== "unlocked") {
+    return <VaultGate status={vault} onUnlocked={() => void refreshVault()} />;
+  }
+
   return (
-    <ServicesProvider services={services}>
+    <ServicesProvider key={session} services={services}>
       <AppSettingsProvider store={services.settings}>
-        <Shell />
+        <Shell onLock={() => void lockNow()} />
       </AppSettingsProvider>
     </ServicesProvider>
   );
 }
 
-function Shell() {
+function Shell({ onLock }: { onLock: () => void }) {
   const { settings, loaded } = useAppSettings();
   const { jobs, search } = useServices();
   // Load job history once; jobs left running by a previous session become "interrupted".
@@ -72,9 +110,27 @@ function Shell() {
       })),
       { id: "settings", title: "Open Settings", hint: "Ctrl ,", keywords: ["preferences", "options", "accessibility", "zoom", "size"], run: () => setRoute({ kind: "settings" }) },
       { id: "diagnostics", title: "Show Diagnostics", keywords: ["about", "version", "status"], run: () => setRoute({ kind: "diagnostics" }) },
+      ...(isTauri() ? [{ id: "lock-vault", title: "Lock vault", hint: "Ctrl L", keywords: ["security", "password", "lock"], run: onLock }] : []),
     ],
-    [open],
+    [open, onLock],
   );
+
+  // Auto-lock after configured inactivity in the desktop app (doc 06 §4).
+  useEffect(() => {
+    if (!isTauri() || !loaded || settings.autoLockMinutes <= 0) return;
+    const ms = settings.autoLockMinutes * 60_000;
+    let timer = window.setTimeout(onLock, ms);
+    const bump = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(onLock, ms);
+    };
+    const events = ["pointerdown", "keydown", "wheel"] as const;
+    for (const ev of events) window.addEventListener(ev, bump, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      for (const ev of events) window.removeEventListener(ev, bump);
+    };
+  }, [loaded, settings.autoLockMinutes, onLock]);
 
   // Layout effect, not useEffect: the shortcut must work as soon as the shell is visible.
   // A passive effect can run after first paint, leaving a window where Ctrl+K is ignored.
@@ -86,11 +142,14 @@ function Shell() {
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === ",") {
         e.preventDefault();
         setRoute({ kind: "settings" });
+      } else if (isTauri() && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l") {
+        e.preventDefault();
+        onLock();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [onLock]);
 
   return (
     <div className={`shell${settings.motion === "reduce" ? " reduce-motion" : ""}`} style={{ zoom: settings.uiScale }}>
@@ -119,6 +178,11 @@ function Shell() {
           <button className={`footer-link ${route.kind === "diagnostics" ? "active" : ""}`} onClick={() => setRoute({ kind: "diagnostics" })}>
             Diagnostics
           </button>
+          {isTauri() && (
+            <button className="footer-link lock-btn" onClick={onLock}>
+              Lock vault <kbd>Ctrl L</kbd>
+            </button>
+          )}
         </nav>
         <main className="workspace">
           {/* key resets the boundary (and view state) on navigation */}

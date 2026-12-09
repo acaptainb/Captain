@@ -1,30 +1,31 @@
-//! Vault key hierarchy (sprint item 4, doc 06 §3, decision D-045).
+//! Vault key hierarchy, domain-separated subkeys, and encrypted object store
+//! (sprint item 4, doc 06 §3, decision D-045).
 //!
 //! Envelope encryption with vetted primitives only (RustCrypto `argon2`,
-//! `aes-gcm`; OS randomness via `getrandom`); no custom cryptography:
+//! `aes-gcm`, `sha2`; OS randomness via `getrandom`); no custom cryptography:
 //!
-//! - A random 256-bit data-encryption key (DEK) protects the data. It is what
-//!   SQLCipher (or an app-level AEAD layer) will use; it never changes when the
-//!   password changes.
+//! - A random 256-bit data-encryption key (DEK) protects the data; it never
+//!   changes when the password changes.
+//! - Domain-separated subkeys are derived from the DEK with SHA-256: one for
+//!   SQLCipher whole-database encryption and one for the AEAD object store.
 //! - Password path: Argon2id(password, random salt, calibrated parameters)
 //!   derives a key-encryption key that wraps the DEK with AES-256-GCM.
 //! - Recovery path: a separate random 256-bit recovery key (shown to the user
-//!   once, to store away from the computer) also wraps the DEK. It already has
-//!   full entropy, so it is used as an AES key directly.
+//!   once, to store away from the computer) also wraps the DEK.
 //! - Both wrapped keys are bound (as AEAD associated data) to the format
 //!   version and the exact KDF parameters, so weakening the stored parameters
 //!   or swapping wrapped keys makes unlocking fail instead of silently working.
-//! - Every wrap uses a fresh random 96-bit nonce under a key that is itself
-//!   fresh (new salt ⇒ new KEK), so nonce reuse under one key cannot occur.
+//! - Every wrap and object write uses a fresh random 96-bit nonce.
 //!
-//! STATUS: implemented and unit-tested, **not independently reviewed** (doc 06 §9
-//! requires a qualified review before relying on it). Not yet wired into storage.
+//! STATUS: **not independently reviewed** (doc 06 §9 requires a qualified review).
 
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
 use data_encoding::{BASE32_NOPAD, BASE64};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::path::Path;
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
@@ -233,6 +234,101 @@ pub fn change_password(h: &VaultHeader, dek: &SecretKey, recovery_key: &str, new
     })
 }
 
+const OBJECT_MAGIC: &[u8; 8] = b"CAPOBJ1\0";
+
+fn derive_subkey(dek: &SecretKey, domain: &[u8]) -> SecretKey {
+    let mut hasher = Sha256::new();
+    hasher.update(domain);
+    hasher.update(dek.as_ref());
+    let digest = hasher.finalize();
+    let mut out = [0u8; KEY_LEN];
+    out.copy_from_slice(&digest);
+    Zeroizing::new(out)
+}
+
+/// Raw-key PRAGMA value (`x'<64-hex>'`) derived from the DEK for SQLCipher.
+pub fn sqlcipher_key_hex(dek: &SecretKey) -> Zeroizing<String> {
+    let sub = derive_subkey(dek, b"captain-vault-sqlcipher-v1|");
+    let mut hex = String::with_capacity(2 + KEY_LEN * 2 + 1);
+    hex.push_str("x'");
+    for b in sub.as_ref() {
+        use std::fmt::Write;
+        let _ = write!(hex, "{b:02x}");
+    }
+    hex.push('\'');
+    Zeroizing::new(hex)
+}
+
+/// Domain-separated 256-bit key for encrypting binary originals (e.g. EPUBs).
+pub fn object_subkey(dek: &SecretKey) -> SecretKey {
+    derive_subkey(dek, b"captain-vault-objects-v1|")
+}
+
+fn check_object_id(id: &str) -> Result<(), VaultError> {
+    if id.len() == 64 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        Ok(())
+    } else {
+        Err(VaultError::Unsupported("object id must be a 64-char lowercase hex SHA-256".into()))
+    }
+}
+
+/// Encrypts and atomically writes an object under `<objects_dir>/<id>.enc`.
+pub fn save_object(objects_dir: &Path, dek: &SecretKey, id: &str, bytes: &[u8]) -> Result<(), VaultError> {
+    check_object_id(id)?;
+    std::fs::create_dir_all(objects_dir).map_err(|e| VaultError::Crypto(e.to_string()))?;
+    let key = object_subkey(dek);
+    let cipher = Aes256Gcm::new_from_slice(key.as_ref()).map_err(|e| VaultError::Crypto(e.to_string()))?;
+    let nonce = random::<NONCE_LEN>()?;
+    let aad = format!("captain-object|v1|{id}");
+    let ct = cipher
+        .encrypt(&Nonce::from(nonce), Payload { msg: bytes, aad: aad.as_bytes() })
+        .map_err(|_| VaultError::Crypto("object encryption failed".into()))?;
+    let mut buf = Vec::with_capacity(OBJECT_MAGIC.len() + NONCE_LEN + ct.len());
+    buf.extend_from_slice(OBJECT_MAGIC);
+    buf.extend_from_slice(&nonce);
+    buf.extend_from_slice(&ct);
+    let tmp = objects_dir.join(format!("{id}.enc.tmp"));
+    let dst = objects_dir.join(format!("{id}.enc"));
+    std::fs::write(&tmp, &buf).map_err(|e| VaultError::Crypto(e.to_string()))?;
+    std::fs::rename(&tmp, &dst).map_err(|e| VaultError::Crypto(e.to_string()))?;
+    Ok(())
+}
+
+/// Reads and authenticates an encrypted object from `<objects_dir>/<id>.enc`.
+pub fn load_object(objects_dir: &Path, dek: &SecretKey, id: &str) -> Result<Option<Vec<u8>>, VaultError> {
+    check_object_id(id)?;
+    let path = objects_dir.join(format!("{id}.enc"));
+    let buf = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(VaultError::Crypto(e.to_string())),
+    };
+    if buf.len() < OBJECT_MAGIC.len() + NONCE_LEN || &buf[..OBJECT_MAGIC.len()] != OBJECT_MAGIC {
+        return Err(VaultError::CannotUnlock);
+    }
+    let key = object_subkey(dek);
+    let cipher = Aes256Gcm::new_from_slice(key.as_ref()).map_err(|e| VaultError::Crypto(e.to_string()))?;
+    let nonce: [u8; NONCE_LEN] = buf[OBJECT_MAGIC.len()..OBJECT_MAGIC.len() + NONCE_LEN]
+        .try_into()
+        .map_err(|_| VaultError::CannotUnlock)?;
+    let ct = &buf[OBJECT_MAGIC.len() + NONCE_LEN..];
+    let aad = format!("captain-object|v1|{id}");
+    let pt = cipher
+        .decrypt(&Nonce::from(nonce), Payload { msg: ct, aad: aad.as_bytes() })
+        .map_err(|_| VaultError::CannotUnlock)?;
+    Ok(Some(pt))
+}
+
+pub fn delete_object(objects_dir: &Path, id: &str) -> Result<bool, VaultError> {
+    check_object_id(id)?;
+    let path = objects_dir.join(format!("{id}.enc"));
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(VaultError::Crypto(e.to_string())),
+    }
+}
+
 pub const CALIBRATION_MAX_MIB: u32 = 256;
 
 /// Chooses Argon2id parameters for this machine (doc 06 §10: measure, don't copy
@@ -371,5 +467,29 @@ mod tests {
         assert!(p.t >= 3);
         let capped = p.m_kib == CALIBRATION_MAX_MIB * 1024 && p.t == 10;
         assert!(took >= Duration::from_millis(250) || capped, "{p:?} took {took:?}");
+    }
+
+    #[test]
+    fn subkeys_are_distinct_and_object_store_encrypts_and_authenticates() {
+        let a = create(PW, TEST_KDF).unwrap();
+        let b = create(PW, TEST_KDF).unwrap();
+        assert_ne!(&sqlcipher_key_hex(&a.dek)[2..66], data_encoding::HEXLOWER.encode(object_subkey(&a.dek).as_ref()));
+        let dir = std::env::temp_dir().join(format!("captain-obj-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let id = "a".repeat(64);
+        let secret = b"TOP-SECRET-EPUB-BYTES";
+        save_object(&dir, &a.dek, &id, secret).unwrap();
+        let disk = std::fs::read(dir.join(format!("{id}.enc"))).unwrap();
+        assert!(!disk.windows(secret.len()).any(|w| w == secret), "plaintext must not appear on disk");
+        assert_eq!(load_object(&dir, &a.dek, &id).unwrap().as_deref(), Some(&secret[..]));
+        assert_eq!(load_object(&dir, &b.dek, &id).unwrap_err(), VaultError::CannotUnlock);
+        // Swapping id breaks AAD binding.
+        let other_id = "b".repeat(64);
+        std::fs::copy(dir.join(format!("{id}.enc")), dir.join(format!("{other_id}.enc"))).unwrap();
+        assert_eq!(load_object(&dir, &a.dek, &other_id).unwrap_err(), VaultError::CannotUnlock);
+        assert!(matches!(save_object(&dir, &a.dek, "../evil", b"x"), Err(VaultError::Unsupported(_))));
+        assert!(delete_object(&dir, &id).unwrap());
+        assert_eq!(load_object(&dir, &a.dek, &id).unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

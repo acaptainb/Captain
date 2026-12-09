@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { AiRuntimeStatus } from "../core/ai";
 import type { CaptainModule } from "../core/module-contract";
 import { isTauri, type SqliteStorageInfo, storageInfo } from "../core/records";
 import { useServices } from "../core/services";
@@ -10,7 +11,8 @@ declare const __Captain_VERSION__: string;
  * no user content, file paths or identifiers (doc 06 §6).
  */
 export function Diagnostics({ modules }: { modules: readonly CaptainModule[] }) {
-  const { storage, search } = useServices();
+  const { storage, search, ai } = useServices();
+  const [aiStatus, setAiStatus] = useState<AiRuntimeStatus | null>(null);
   const [reindex, setReindex] = useState<{ busy: boolean; message: string | null }>({ busy: false, message: null });
   const rebuild = async () => {
     setReindex({ busy: true, message: null });
@@ -23,6 +25,9 @@ export function Diagnostics({ modules }: { modules: readonly CaptainModule[] }) 
   };
   const [db, setDb] = useState<SqliteStorageInfo | null>(null);
   const [dbError, setDbError] = useState<string | null>(null);
+  useEffect(() => {
+    void ai.status().then(setAiStatus, (e: unknown) => setAiStatus({ available: false, provider: "none", endpoint: "http://127.0.0.1:11434", version: null, models: [], error: String(e) }));
+  }, [ai]);
   useEffect(() => {
     if (!isTauri()) return;
     storageInfo().then(setDb, (e: unknown) => setDbError(String(e)));
@@ -48,15 +53,22 @@ export function Diagnostics({ modules }: { modules: readonly CaptainModule[] }) 
       : []),
     [
       "Data persists after closing",
-      storage.persistent ? "Yes, except Reader and Putnam, which stay in memory until the encrypted vault exists" : "No",
+      storage.persistent ? "Yes, inside your encrypted SQLCipher vault" : "No",
     ],
     [
       "Search",
       isTauri()
-        ? "Full-text index (SQLite FTS5) of saved problems, price datasets, backtest runs, walk-forward tests and experiments. Reader and Putnam content is not indexed."
+        ? "Full-text index (SQLite FTS5, encrypted with the vault) of saved problems, books, Putnam problems, price datasets, backtest runs, walk-forward tests, paper portfolios and experiments."
         : "Searches the in-memory items of this session",
     ],
-    ["Local AI runtime", "Not connected (adapter not built yet)"],
+    [
+      "Local AI runtime",
+      !aiStatus
+        ? "Checking…"
+        : aiStatus.available
+          ? `Ollama ${aiStatus.version ?? ""} (${aiStatus.endpoint}) · ${aiStatus.models.length} model${aiStatus.models.length === 1 ? "" : "s"} installed`
+          : aiStatus.error ?? "Not connected",
+    ],
     ["Cloud AI", "Disabled. Captain has no cloud AI route."],
     ["Network use by Captain features", "None"],
     ["Telemetry", "None"],

@@ -5,9 +5,24 @@ import { EMPTY_DRAFT, problemFromDraft, startAttempt } from "../modules/programm
 import { MemoryPracticeStore } from "../modules/programming-academy/practice-store";
 import { pauseTimer } from "../shared/timer";
 import { type Collection, createFakeInvoke, RecordCollection } from "./records";
-import { SqliteCognitiveStore, SqliteDrillHistoryStore, SqlitePhysicsStore, SqlitePracticeStore, SqliteQuantumStore, restoreAttempt } from "./sqlite-stores";
+import { SqliteCognitiveStore, SqliteDrillHistoryStore, SqlitePhysicsStore, SqlitePracticeStore, SqlitePutnamStore, SqliteQuantumStore, SqliteReaderStore, restoreAttempt } from "./sqlite-stores";
 
-const ALL: Collection[] = ["drill-sessions", "cp-problems", "cp-attempts", "quant-datasets", "quant-runs", "quantum-experiments", "physics-experiments", "cognitive-sessions"];
+const ALL: Collection[] = [
+  "drill-sessions",
+  "cp-problems",
+  "cp-attempts",
+  "quant-datasets",
+  "quant-runs",
+  "quantum-experiments",
+  "physics-experiments",
+  "cognitive-sessions",
+  "reader-books",
+  "reader-positions",
+  "reader-bookmarks",
+  "reader-highlights",
+  "putnam-problems",
+  "putnam-workspaces",
+];
 const fake = () => createFakeInvoke(ALL);
 
 describe("RecordCollection over the command contract", () => {
@@ -106,5 +121,51 @@ describe("SQLite store adapters match the in-memory stores", () => {
     await c.saveSession({ ...base, id: "s2", startedAt: "2026-12-08T11:00:00Z" });
     await c.saveSession({ ...base, id: "s1", startedAt: "2026-12-08T10:00:00Z" });
     expect((await c.listSessions()).map((s) => s.id)).toEqual(["s1", "s2"]);
+  });
+
+  it("reader and putnam persist via SQLite and encrypted object store", async () => {
+    const invoke = fake();
+    const r = new SqliteReaderStore(invoke);
+    const epubBytes = new Uint8Array([80, 75, 3, 4, 1, 2, 3]);
+    await r.saveBook({
+      id: "a".repeat(64),
+      title: "Sample Book",
+      author: "Author",
+      fileName: "sample.epub",
+      format: "epub",
+      sizeBytes: 7,
+      wordCount: 2,
+      blockCount: 1,
+      text: JSON.stringify({ blocks: [{ kind: "paragraph", text: "Hello vault" }] }),
+      original: epubBytes,
+      importedAt: "2026-12-09T10:00:00Z",
+      lastOpenedAt: "2026-12-09T10:00:00Z",
+    });
+    const list = await r.listBooks();
+    expect(list).toHaveLength(1);
+    expect(list[0]!.original).toBeUndefined();
+    const loaded = await r.getBook("a".repeat(64));
+    expect(loaded?.original).toEqual(epubBytes);
+    await r.savePosition({ bookId: "a".repeat(64), blockIndex: 4, updatedAt: "2026-12-09T10:05:00Z" });
+    expect((await r.getPosition("a".repeat(64)))?.blockIndex).toBe(4);
+    await r.saveBookmark({ id: "bm1", bookId: "a".repeat(64), blockIndex: 4, label: "Ch 2", createdAt: "2026-12-09T10:05:00Z" });
+    await r.saveHighlight({ id: "h1", bookId: "a".repeat(64), blockIndex: 0, start: 0, end: 5, quote: "Hello", note: "test", createdAt: "2026-12-09T10:05:00Z" });
+    expect((await r.listBookmarks("a".repeat(64))).map((b) => b.label)).toEqual(["Ch 2"]);
+    expect((await r.listHighlights("a".repeat(64))).map((h) => h.quote)).toEqual(["Hello"]);
+
+    const pu = new SqlitePutnamStore(invoke);
+    await pu.saveProblem({
+      id: "p1",
+      year: 2020,
+      exam: "A",
+      number: 1,
+      topics: ["number-theory"],
+      statement: "Find all positive integers",
+      officialUrl: null,
+      solutionUrl: null,
+      userDifficulty: 2,
+      addedAt: "2026-12-09T10:00:00Z",
+    });
+    expect((await pu.listProblems()).map((p) => p.id)).toEqual(["p1"]);
   });
 });

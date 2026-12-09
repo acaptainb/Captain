@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFocusTarget } from "../../core/focus";
 import { useServices } from "../../core/services";
 import { useAppSettings } from "../../core/app-settings";
 import type { HintPolicy } from "../../shared/hint-ladder";
@@ -46,9 +47,23 @@ function fmtDuration(ms: number): string {
 }
 
 export function PutnamAcademyView() {
+  const focusId = useFocusTarget("putnam-problems");
+  const { putnam } = useServices();
   const [open, setOpen] = useState<PutnamProblem | null>(null);
   const { hintDefaults } = useAppSettings().settings;
   const [policy, setPolicy] = useState<HintPolicy>(() => hintDefaults);
+  useEffect(() => {
+    if (!focusId) return;
+    let cancelled = false;
+    void putnam.listProblems().then((list) => {
+      if (cancelled) return;
+      const found = list.find((p) => p.id === focusId);
+      if (found) setOpen(found);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [focusId, putnam]);
   if (open) return <ProblemWorkspaceView problem={open} policy={policy} onBack={() => setOpen(null)} />;
   return (
     <>

@@ -15,6 +15,7 @@ const QuantLabView = lazy(() => import("./quant-lab/QuantLabView").then((m) => (
 const QuantumStudioView = lazy(() => import("./quantum-studio/QuantumStudioView").then((m) => ({ default: m.QuantumStudioView })));
 const PhysicsLabView = lazy(() => import("./physics-lab/PhysicsLabView").then((m) => ({ default: m.PhysicsLabView })));
 const CognitiveTrainingView = lazy(() => import("./cognitive-training/CognitiveTrainingView").then((m) => ({ default: m.CognitiveTrainingView })));
+const MindscapeView = lazy(() => import("./mindscape/MindscapeView").then((m) => ({ default: m.MindscapeView })));
 
 /**
  * The 13 Captain environments (doc 01 §4). Status is deliberately conservative:
@@ -168,9 +169,14 @@ const MODULES: CaptainModule[] = [
     number: 13,
     title: "MINDSCAPE",
     summary: "Private local companion: freeflow, scenarios, reflection, task support.",
-    status: "planned",
+    status: "prototype",
     phase: 2,
-    limitations: ["Needs a local model runtime; memory stays off until permissions exist."],
+    limitations: [
+      "Requires a local Ollama server running on this computer with at least one pulled model; no cloud fallback.",
+      "Session-only memory in this slice: conversations stay in memory and are not saved to disk.",
+      "No local voice (speech-to-text / text-to-speech) yet.",
+    ],
+    view: MindscapeView,
   },
 ];
 

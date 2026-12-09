@@ -12,4 +12,6 @@ coverage/
 *.db
 **/tests/e2e/artifacts/
 **/src-tauri/target/
+**/src-tauri/.cargo/config.toml
+**/.cargo/config.toml
 **/src-tauri/gen/schemas/

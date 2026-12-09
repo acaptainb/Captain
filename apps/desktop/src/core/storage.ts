@@ -15,11 +15,11 @@ export const MEMORY_BACKEND: StorageBackendInfo = {
   description: "In-memory only. Data is lost when the window closes; saving needs the Captain desktop app.",
 };
 
-/** Desktop app: local SQLite (D-039). Honest about encryption (doc 06). */
+/** Desktop app: local SQLCipher-encrypted SQLite inside the vault (D-039, D-045). */
 export const SQLITE_BACKEND: StorageBackendInfo = {
   kind: "sqlite",
   persistent: true,
-  description: "Saved on this computer in a local SQLite database in your user app-data folder. Not encrypted yet.",
+  description: "Saved on this computer in an encrypted SQLite database (SQLCipher) inside your vault.",
 };
 
 /** Deliberately not saved in the desktop app until the encrypted vault exists (doc 06, D-039). */

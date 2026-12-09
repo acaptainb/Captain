@@ -8,6 +8,7 @@ import { DEFAULT_HINT_POLICY, type HintPolicy } from "../shared/hint-ladder";
 import { DEFAULT_READER_SETTINGS, type ReaderSettings, sanitizeSettings as sanitizeReader } from "../modules/reader/settings";
 import { type Invoke, RecordCollection } from "./records";
 import { MEMORY_BACKEND, SQLITE_BACKEND, type StorageBackendInfo } from "./storage";
+import { AUTO_LOCK_OPTIONS } from "./vault";
 
 export type MotionPreference = "system" | "reduce";
 
@@ -22,6 +23,8 @@ export interface AppSettings {
   drillDefaults: { durationSeconds: number; mode: "speed" | "accuracy" };
   /** Reader typography and mode (applies to every document). */
   reader: ReaderSettings;
+  /** Inactivity minutes before locking the desktop vault (0 = off). */
+  autoLockMinutes: number;
 }
 
 export const UI_SCALES = [0.9, 1, 1.1, 1.2, 1.3] as const;
@@ -34,6 +37,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   hintDefaults: DEFAULT_HINT_POLICY,
   drillDefaults: { durationSeconds: 120, mode: "speed" },
   reader: DEFAULT_READER_SETTINGS,
+  autoLockMinutes: 15,
 };
 
 const nearest = <T extends number>(options: readonly T[], v: unknown, fallback: T): T =>
@@ -59,6 +63,7 @@ export function sanitizeAppSettings(raw: unknown): AppSettings {
       mode: drill.mode === "accuracy" ? "accuracy" : "speed",
     },
     reader: sanitizeReader((s.reader ?? {}) as Partial<ReaderSettings>),
+    autoLockMinutes: nearest(AUTO_LOCK_OPTIONS, s.autoLockMinutes, d.autoLockMinutes),
   };
 }
 

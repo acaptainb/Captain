@@ -1,4 +1,5 @@
 import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFocusTarget } from "../../core/focus";
 import { useServices } from "../../core/services";
 import { READER_LIMITS, type Block, buildPages, contentHash, formatFromName, pageOfBlock, pageRange, parseDocument, searchBlocks } from "./document";
 import { bytesHash } from "../../shared/hash";
@@ -12,7 +13,8 @@ const newId = () => crypto.randomUUID();
 const POSITION_SAVE_MS = 500;
 
 export function ReaderView() {
-  const [openId, setOpenId] = useState<string | null>(null);
+  const focusId = useFocusTarget("reader-books");
+  const [openId, setOpenId] = useState<string | null>(focusId);
   return openId ? <BookView bookId={openId} onClose={() => setOpenId(null)} /> : <Library onOpen={setOpenId} />;
 }
 

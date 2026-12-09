@@ -8,18 +8,20 @@
  * case- and accent-insensitive, title matches first).
  *
  * Walk-forward tests (D-049) and paper portfolios (D-050) are searchable too.
+ * Reader books and Putnam problems are indexed inside the encrypted SQLCipher
+ * database (D-045).
  *
- * Deliberately NOT searchable: Reader documents and Putnam writing (they are
- * not stored until the encrypted vault exists), programming attempts (free
- * notes and code), and problem tags and topics (they would bypass the
- * no-spoiler setting in the result list).
+ * Deliberately NOT searchable: programming attempts (free notes and code), and
+ * problem tags/topics (they would bypass the no-spoiler setting in the result list).
  */
 import type { PhysicsExperiment } from "../modules/physics-lab/physics-store";
 import { formatEng } from "../modules/physics-lab/units";
 import type { ProblemRecord } from "../modules/programming-academy/practice";
+import type { PutnamProblem } from "../modules/putnam-academy/putnam";
 import type { PaperPortfolio } from "../modules/quant-lab/paper";
 import type { BacktestRun, Dataset, WalkForwardRun } from "../modules/quant-lab/quant-store";
 import type { Experiment } from "../modules/quantum-studio/quantum-store";
+import type { BookRecord } from "../modules/reader/reader-store";
 
 /** Matched terms are wrapped in these private-use characters (never HTML). */
 export const MARK_START = "";
@@ -136,6 +138,30 @@ export const SEARCH_SOURCES: readonly SearchSource<unknown>[] = [
     moduleId: "physics-lab",
     kind: "Physics experiment",
     text: (e) => ({ title: e.name, body: join(["Series RLC step response", `R ${formatEng(e.params.R, "Ω")}`, `L ${formatEng(e.params.L, "H")}`, `C ${formatEng(e.params.C, "F")}`]) }),
+  }),
+  source<BookRecord>({
+    collection: "reader-books",
+    moduleId: "reader",
+    kind: "Book / document",
+    text: (b) => {
+      let bodyText = b.text;
+      if (b.format === "epub") {
+        try {
+          const parsed = JSON.parse(b.text) as { blocks?: { text: string }[] };
+          bodyText = (parsed.blocks ?? []).map((blk) => blk.text).join("\n");
+        } catch {
+          bodyText = "";
+        }
+      }
+      return { title: b.title, body: join([b.author, b.fileName, b.format.toUpperCase(), bodyText]) };
+    },
+  }),
+  source<PutnamProblem>({
+    collection: "putnam-problems",
+    moduleId: "putnam-academy",
+    kind: "Putnam problem",
+    // Topics are omitted so Ctrl+K search respects no-spoiler mode.
+    text: (p) => ({ title: `${p.year} ${p.exam}${p.number}`, body: join([p.statement]) }),
   }),
 ];
 

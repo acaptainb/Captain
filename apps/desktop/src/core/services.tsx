@@ -8,12 +8,13 @@ import { MemoryQuantumStore, type QuantumStore } from "../modules/quantum-studio
 import { MemoryPhysicsStore, type PhysicsStore } from "../modules/physics-lab/physics-store";
 import { type CognitiveStore, MemoryCognitiveStore } from "../modules/cognitive-training/cognitive-store";
 import { isTauri } from "./records";
-import { SqliteCognitiveStore, SqliteDrillHistoryStore, SqlitePhysicsStore, SqlitePracticeStore, SqliteQuantStore, SqliteQuantumStore } from "./sqlite-stores";
-import { MEMORY_BACKEND, MEMORY_UNTIL_VAULT, SQLITE_BACKEND, type StorageBackendInfo } from "./storage";
+import { SqliteCognitiveStore, SqliteDrillHistoryStore, SqlitePhysicsStore, SqlitePracticeStore, SqlitePutnamStore, SqliteQuantStore, SqliteQuantumStore, SqliteReaderStore } from "./sqlite-stores";
+import { MEMORY_BACKEND, SQLITE_BACKEND, type StorageBackendInfo } from "./storage";
 import { MemorySettingsStore, type SettingsStore, SqliteSettingsStore } from "./app-settings";
 import { JobManager, MemoryJobStore, SqliteJobStore } from "./jobs";
 import { browserWorkerFactory } from "./worker-factory";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { type AiService, OllamaTauriAiService, UnavailableAiService } from "./ai";
 import { type Invoke, MemorySearchService, type SearchService, SqliteSearchService } from "./search";
 
 /**
@@ -38,6 +39,8 @@ export interface CaptainServices {
   jobs: JobManager;
   /** Library-wide search over saved, non-sensitive items (D-048). */
   search: SearchService;
+  /** Local-only AI runtime adapter (Ollama on loopback, doc 05). */
+  ai: AiService;
 }
 
 type Stores = Omit<CaptainServices, "storage" | "backendFor">;
@@ -59,14 +62,16 @@ function withLookup(storage: StorageBackendInfo, stores: Stores): CaptainService
 /** Plain browser (development, e2e tests): everything in memory. */
 export function createBrowserServices(): CaptainServices {
   const practice = new MemoryPracticeStore();
+  const putnam = new MemoryPutnamStore();
+  const reader = new MemoryReaderStore();
   const quant = new MemoryQuantStore();
   const quantum = new MemoryQuantumStore();
   const physics = new MemoryPhysicsStore();
   return withLookup(MEMORY_BACKEND, {
     drillHistory: new MemoryDrillHistoryStore(),
     practice,
-    putnam: new MemoryPutnamStore(),
-    reader: new MemoryReaderStore(),
+    putnam,
+    reader,
     quant,
     quantum,
     physics,
@@ -81,28 +86,23 @@ export function createBrowserServices(): CaptainServices {
       "quant-portfolios": () => quant.listPortfolios(),
       "quantum-experiments": () => quantum.listExperiments(),
       "physics-experiments": () => physics.listExperiments(),
+      "reader-books": () => reader.listBooks(),
+      "putnam-problems": () => putnam.listProblems(),
     }),
+    ai: new UnavailableAiService(),
   });
 }
 
 /**
- * Desktop app: structured practice and experiment data goes to SQLite.
- * Imported documents (Reader) and free-form proof writing (Putnam) stay in
- * memory until the encrypted vault exists (doc 06, D-039).
+ * Desktop app: all stores (including Reader, Putnam, and encrypted EPUB
+ * originals) persist inside the SQLCipher vault (doc 06, D-039, D-045).
  */
-class VaultPendingReaderStore extends MemoryReaderStore {
-  override readonly backend = MEMORY_UNTIL_VAULT;
-}
-class VaultPendingPutnamStore extends MemoryPutnamStore {
-  override readonly backend = MEMORY_UNTIL_VAULT;
-}
-
 export function createDesktopServices(): CaptainServices {
   return withLookup(SQLITE_BACKEND, {
     drillHistory: new SqliteDrillHistoryStore(),
     practice: new SqlitePracticeStore(),
-    putnam: new VaultPendingPutnamStore(),
-    reader: new VaultPendingReaderStore(),
+    putnam: new SqlitePutnamStore(),
+    reader: new SqliteReaderStore(),
     quant: new SqliteQuantStore(),
     quantum: new SqliteQuantumStore(),
     physics: new SqlitePhysicsStore(),
@@ -110,6 +110,7 @@ export function createDesktopServices(): CaptainServices {
     settings: new SqliteSettingsStore(),
     jobs: new JobManager(new SqliteJobStore(), browserWorkerFactory),
     search: new SqliteSearchService(tauriInvoke as Invoke),
+    ai: new OllamaTauriAiService(tauriInvoke as Invoke),
   });
 }
 

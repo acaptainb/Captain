@@ -1293,4 +1293,19 @@ export const scenarios = [
       await page.waitFor("document.querySelector('textarea[name=scratch]')?.value === 'n = 1, 2, 3 all work'");
     },
   },
+  {
+    name: "mindscape: modes, session-only memory, honest local-AI offline status",
+    async run(page) {
+      await page.clickButton("MINDSCAPE");
+      await page.waitFor("document.querySelector('.mindscape')");
+      assert.match(await page.text(".mindscape"), /Session-only memory/);
+      assert.match(await page.text(".mindscape .notice"), /Local AI offline/);
+      await page.clickButton("Scenario Studio");
+      assert.match(await page.text(".mindscape"), /Isolated fictional context/);
+      await page.fill(".mindscape-compose textarea", "Hello local companion");
+      await page.clickButton("Send");
+      await page.waitFor("document.querySelector('.mindscape .errors')");
+      assert.match(await page.text(".mindscape .errors"), /requires the Captain desktop app/);
+    },
+  },
 ];
