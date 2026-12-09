@@ -168,12 +168,29 @@ export function WalkForwardPanel({ datasets, saved, onSaved }: { datasets: Datas
       </button>
       {job && job.state !== "succeeded" && <JobStatus job={job} />}
       {result && resultDataset && context && <WalkForwardResults key={job!.id} r={result} dataset={resultDataset} params={context.params} reproduce={context.reproduce} />}
-      {saved.length > 0 && <SavedWalkForwards saved={saved} busy={busy} onRerun={rerun} />}
+      {saved.length > 0 && (
+        <SavedWalkForwards
+          saved={saved}
+          busy={busy}
+          onRerun={rerun}
+          onDelete={(id) => void quant.deleteWalkForward(id).then(() => onSaved())}
+        />
+      )}
     </section>
   );
 }
 
-function SavedWalkForwards({ saved, busy, onRerun }: { saved: WalkForwardRun[]; busy: boolean; onRerun: (r: WalkForwardRun) => void }) {
+function SavedWalkForwards({
+  saved,
+  busy,
+  onRerun,
+  onDelete,
+}: {
+  saved: WalkForwardRun[];
+  busy: boolean;
+  onRerun: (r: WalkForwardRun) => void;
+  onDelete: (id: string) => void;
+}) {
   // Opened from search: highlight that saved test.
   const focusId = useFocusTarget("quant-walkforward");
   const focusRef = useRef<HTMLTableRowElement>(null);
@@ -215,6 +232,9 @@ function SavedWalkForwards({ saved, busy, onRerun }: { saved: WalkForwardRun[]; 
               <td>
                 <button className="link" disabled={busy} onClick={() => onRerun(r)}>
                   Re-run and check
+                </button>{" "}
+                <button className="link muted" disabled={busy} onClick={() => onDelete(r.id)}>
+                  Delete
                 </button>
               </td>
             </tr>

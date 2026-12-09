@@ -5,6 +5,7 @@ import { useAppSettings } from "../../core/app-settings";
 import type { HintPolicy } from "../../shared/hint-ladder";
 import { HintLadderPanel } from "../../shared/HintLadderPanel";
 import { HintPolicyBar } from "../../shared/HintPolicyBar";
+import { LocalAiNudge } from "../../shared/LocalAiNudge";
 import { elapsedMs, pauseTimer, resumeTimer } from "../../shared/timer";
 import { CodeforcesFileError, IMPORT_LIMITS, type ImportPlan, parseCodeforcesFileText, planImport, summarizeSkipped } from "./codeforces-import";
 import { CP_LEVEL_NAMES, genericHintSource } from "./hint-sources";
@@ -535,6 +536,22 @@ function ActiveAttempt({ problem, attempt, policy, onSave }: { problem: ProblemR
         nowMono={now}
         getContent={(level) => genericHintSource.hintFor(problem, level)}
         onChange={(ladder) => commit({ ...a, ladder })}
+      />
+      <LocalAiNudge
+        capability="programming_hinting"
+        noSpoiler={policy.noSpoiler}
+        buildMessages={() => [
+          {
+            role: "system",
+            content:
+              "You are a Socratic competitive programming coach running offline. Give one brief exploratory nudge or sanity-check question (under 80 words). NEVER write full solution code or give away the complete algorithm." +
+              (policy.noSpoiler ? " CRITICAL: Do NOT name specific problem topic tags, named algorithms, or data structures." : ""),
+          },
+          {
+            role: "user",
+            content: `Problem: ${problem.title} (${sourceLabel(problem.source)} ${problem.sourceId ?? ""})\nMy notes:\n${a.notes.slice(0, 1200) || "(none)"}\nMy draft code snippet:\n${a.code.slice(0, 1200) || "(none)"}\nHints already revealed: ${a.ladder.revealed.length}/4`,
+          },
+        ]}
       />
     </section>
   );

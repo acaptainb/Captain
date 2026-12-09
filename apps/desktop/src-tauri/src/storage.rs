@@ -35,6 +35,8 @@ pub const COLLECTIONS: &[&str] = &[
     "reader-highlights",
     "putnam-problems",
     "putnam-workspaces",
+    "vault-notes",
+    "chess-games",
     "app-settings",
     "jobs",
 ];

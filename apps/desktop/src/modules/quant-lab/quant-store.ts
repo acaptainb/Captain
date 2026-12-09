@@ -77,9 +77,11 @@ export interface QuantStore {
   saveRun(r: BacktestRun): Promise<void>;
   /** Newest first. */
   listRuns(): Promise<BacktestRun[]>;
+  deleteRun(id: string): Promise<void>;
   saveWalkForward(r: WalkForwardRun): Promise<void>;
   /** Newest first. */
   listWalkForwards(): Promise<WalkForwardRun[]>;
+  deleteWalkForward(id: string): Promise<void>;
   savePortfolio(p: PaperPortfolio): Promise<void>;
   /** Oldest first (creation order). */
   listPortfolios(): Promise<PaperPortfolio[]>;
@@ -109,11 +111,17 @@ export class MemoryQuantStore implements QuantStore {
   async listRuns() {
     return [...this.runs.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((r) => structuredClone(r));
   }
+  async deleteRun(id: string) {
+    this.runs.delete(id);
+  }
   async saveWalkForward(r: WalkForwardRun) {
     this.walkForwards.set(r.id, structuredClone(r));
   }
   async listWalkForwards() {
     return [...this.walkForwards.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map((r) => structuredClone(r));
+  }
+  async deleteWalkForward(id: string) {
+    this.walkForwards.delete(id);
   }
   async savePortfolio(p: PaperPortfolio) {
     this.portfolios.set(p.id, structuredClone(p));

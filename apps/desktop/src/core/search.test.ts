@@ -8,7 +8,7 @@ import { type Collection, createFakeInvoke } from "./records";
 import { MARK_END, MARK_START, markedParts, matchDocs, MAX_TITLE_CHARS, MemorySearchService, queryWords, searchSourceFor, SqliteSearchService, unmarked } from "./search";
 import { SqlitePhysicsStore, SqlitePracticeStore, SqliteQuantumStore } from "./sqlite-stores";
 
-const ALL: Collection[] = ["drill-sessions", "cp-problems", "cp-attempts", "quant-datasets", "quant-runs", "quant-walkforward", "quant-portfolios", "quantum-experiments", "physics-experiments", "cognitive-sessions", "reader-books", "putnam-problems"];
+const ALL: Collection[] = ["drill-sessions", "cp-problems", "cp-attempts", "quant-datasets", "quant-runs", "quant-walkforward", "quant-portfolios", "quantum-experiments", "physics-experiments", "cognitive-sessions", "reader-books", "putnam-problems", "vault-notes", "chess-games"];
 const m = (w: string) => `${MARK_START}${w}${MARK_END}`;
 const doc = (id: string, title: string, body = "") => ({ collection: "cp-problems", id, title, body });
 
@@ -106,6 +106,30 @@ describe("search sources", () => {
     expect(putnam.title).toBe("2021 A2");
     expect(putnam.body).toBe("Prove the limit exists");
     expect(putnam.body).not.toContain("inequalities");
+  });
+
+  it("indexes vault notes and chess studies cleanly", () => {
+    const note = searchSourceFor("vault-notes")!.text({
+      id: "n1",
+      title: "Galois Theory",
+      folder: "Algebra",
+      tags: ["fields", "groups"],
+      body: "Field extensions and automorphism groups.",
+    });
+    expect(note.title).toBe("Galois Theory");
+    expect(note.body).toContain("Algebra");
+    expect(note.body).toContain("fields groups");
+    expect(note.body).toContain("Field extensions");
+
+    const game = searchSourceFor("chess-games")!.text({
+      id: "g1",
+      title: "Ruy Lopez Study",
+      notes: "Solid endgame structure.",
+      pgn: "1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6",
+    });
+    expect(game.title).toBe("Ruy Lopez Study");
+    expect(game.body).toContain("Solid endgame structure.");
+    expect(game.body).toContain("1. e4 e5");
   });
 });
 

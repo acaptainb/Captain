@@ -186,6 +186,23 @@ try {
   await page.waitFor("(document.querySelector('.walk-forward .job-running progress')?.value ?? 0) > 0", 20_000);
   step("quant: dataset saved; heavy walk-forward running in a Web Worker");
 
+  await open(page, "Knowledge Vault", ".add-vault-note");
+  await page.fill(".add-vault-note input[name=title]", "Vault Persist Note");
+  await page.fill(".add-vault-note input[name=folder]", "Systems");
+  await page.fill(".add-vault-note textarea[name=body]", "LRU cache associativity reduces conflict misses.");
+  await page.clickButton("Save note", "document.querySelector('.add-vault-note')");
+  await page.waitFor("document.querySelector('.vault-detail')");
+  step("knowledge vault: note saved in encrypted vault");
+
+  await open(page, "Chess & Strategy Center", ".chess-board");
+  await page.fill("textarea[aria-label='PGN']", "1. d4 d5 2. c4 *");
+  await page.clickButton("Import PGN");
+  await page.waitFor("document.querySelector('.chess-moves')?.textContent.includes('c4')");
+  await page.fill("input[aria-label='Study title']", "Queens Gambit Study");
+  await page.clickButton("Save game");
+  await page.waitFor("document.querySelector('.chess-center .experiment-list li')");
+  step("chess: study saved in encrypted vault");
+
   const rows = await page.eval("window.__TAURI_INTERNALS__.invoke('record_list', { collection: 'physics-experiments', descending: true, limit: null })");
   assert.equal(rows.length, 1, "the physics experiment is in SQLite");
   assert.ok(existsSync(join(dataDir, "vault.json")), "vault header created in CAPTAIN_DATA_DIR");
@@ -248,9 +265,15 @@ try {
   assert.match(await page.text(".jobs-panel .job-interrupted"), /Walk-forward test · BIG[\s\S]*Captain closed while this job was running/);
   step("quant dataset + paper portfolio restored; killed job reported as interrupted");
 
+  await open(page, "Knowledge Vault", ".add-vault-note");
+  assert.ok((await page.text(".knowledge-vault")).includes("Vault Persist Note"), "vault note survived crash");
+  await open(page, "Chess & Strategy Center", ".chess-board");
+  assert.ok((await page.text(".chess-center .experiment-list")).includes("Queens Gambit Study"), "chess study survived crash");
+  step("knowledge vault and chess study restored");
+
   // Full-text search: the encrypted FTS5 index survived the crash.
   const status = await page.eval("window.__TAURI_INTERNALS__.invoke('search_status')");
-  for (const c of ["cp-problems", "quant-datasets", "quant-portfolios", "physics-experiments", "quantum-experiments", "reader-books", "putnam-problems"]) {
+  for (const c of ["cp-problems", "quant-datasets", "quant-portfolios", "physics-experiments", "quantum-experiments", "reader-books", "putnam-problems", "vault-notes", "chess-games"]) {
     const st = status.find((x) => x.collection === c);
     assert.ok(st && st.records > 0 && st.indexed === st.records, `${c} fully indexed: ${JSON.stringify(st)}`);
   }
@@ -261,7 +284,10 @@ try {
     await page.waitFor("document.querySelectorAll('.palette-item').length > 0");
   };
   await searchFor("persist");
-  assert.deepEqual((await page.texts(".palette-item .palette-item-title")).sort(), ["Persist Bell", "Persist Problem", "Persist RLC"]);
+  assert.deepEqual((await page.texts(".palette-item .palette-item-title")).sort(), ["Persist Bell", "Persist Problem", "Persist RLC", "Vault Persist Note"]);
+  await page.key("Escape", "Escape", 27);
+  await searchFor("queens gambit");
+  assert.deepEqual(await page.texts(".palette-item .palette-item-title"), ["Queens Gambit Study"]);
   await page.key("Escape", "Escape", 27);
   await searchFor("encrypted vault note");
   assert.deepEqual(await page.texts(".palette-item .palette-item-title"), ["Encrypted Vault Note"]);

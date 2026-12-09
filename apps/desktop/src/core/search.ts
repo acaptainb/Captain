@@ -22,6 +22,8 @@ import type { PaperPortfolio } from "../modules/quant-lab/paper";
 import type { BacktestRun, Dataset, WalkForwardRun } from "../modules/quant-lab/quant-store";
 import type { Experiment } from "../modules/quantum-studio/quantum-store";
 import type { BookRecord } from "../modules/reader/reader-store";
+import type { SavedChessGame } from "../modules/chess-strategy/chess-store";
+import type { VaultNote } from "../modules/knowledge-vault/vault-notes";
 
 /** Matched terms are wrapped in these private-use characters (never HTML). */
 export const MARK_START = "";
@@ -162,6 +164,18 @@ export const SEARCH_SOURCES: readonly SearchSource<unknown>[] = [
     kind: "Putnam problem",
     // Topics are omitted so Ctrl+K search respects no-spoiler mode.
     text: (p) => ({ title: `${p.year} ${p.exam}${p.number}`, body: join([p.statement]) }),
+  }),
+  source<VaultNote>({
+    collection: "vault-notes",
+    moduleId: "knowledge-vault",
+    kind: "Vault note",
+    text: (n) => ({ title: n.title, body: join([n.folder, n.tags.join(" "), n.body]) }),
+  }),
+  source<SavedChessGame>({
+    collection: "chess-games",
+    moduleId: "chess-strategy",
+    kind: "Chess study",
+    text: (g) => ({ title: g.title, body: join([g.notes, g.pgn]) }),
   }),
 ];
 

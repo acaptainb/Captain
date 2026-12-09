@@ -15,6 +15,10 @@ const QuantLabView = lazy(() => import("./quant-lab/QuantLabView").then((m) => (
 const QuantumStudioView = lazy(() => import("./quantum-studio/QuantumStudioView").then((m) => ({ default: m.QuantumStudioView })));
 const PhysicsLabView = lazy(() => import("./physics-lab/PhysicsLabView").then((m) => ({ default: m.PhysicsLabView })));
 const CognitiveTrainingView = lazy(() => import("./cognitive-training/CognitiveTrainingView").then((m) => ({ default: m.CognitiveTrainingView })));
+const KnowledgeVaultView = lazy(() => import("./knowledge-vault/KnowledgeVaultView").then((m) => ({ default: m.KnowledgeVaultView })));
+const ChessStrategyView = lazy(() => import("./chess-strategy/ChessStrategyView").then((m) => ({ default: m.ChessStrategyView })));
+const SystemsLabView = lazy(() => import("./systems-lab/SystemsLabView").then((m) => ({ default: m.SystemsLabView })));
+const ResearchAssistantView = lazy(() => import("./research-assistant/ResearchAssistantView").then((m) => ({ default: m.ResearchAssistantView })));
 const MindscapeView = lazy(() => import("./mindscape/MindscapeView").then((m) => ({ default: m.MindscapeView })));
 
 /**
@@ -26,10 +30,13 @@ const MODULES: CaptainModule[] = [
     id: "knowledge-vault",
     number: 1,
     title: "Knowledge Vault",
-    summary: "Import, index, search and connect books, documents, notes and datasets.",
-    status: "planned",
+    summary: "Central library of notes, concept links, cross-module search, and encrypted storage overview.",
+    status: "prototype",
     phase: 1,
-    limitations: ["Needs the Rust storage core (SQLite + FTS5) and the import job system."],
+    limitations: [
+      "PDF/DOCX ingestion and visual graph layouts are planned; notes, concept links, and JSON export work now.",
+    ],
+    view: KnowledgeVaultView,
   },
   {
     id: "programming-academy",
@@ -141,28 +148,38 @@ const MODULES: CaptainModule[] = [
     id: "chess-strategy",
     number: 10,
     title: "Chess & Strategy Center",
-    summary: "Tactics, openings, endgames and optional local engine analysis.",
-    status: "planned",
+    summary: "Interactive chessboard with full legal moves, FEN/PGN import & export, tactics puzzles, and saved studies.",
+    status: "prototype",
     phase: 4,
-    limitations: [],
+    limitations: [
+      "Deterministic rules engine and starter tactics puzzles; no external Stockfish binary integrated yet.",
+    ],
+    view: ChessStrategyView,
   },
   {
     id: "systems-lab",
     number: 11,
     title: "Programming & Systems Laboratory",
-    summary: "Architecture, OS, networking and compiler visualisations.",
-    status: "planned",
+    summary: "Tiny 8-register RISC CPU & assembler, set-associative LRU cache simulator, and TCP/HTTP packet stepper.",
+    status: "prototype",
     phase: 4,
-    limitations: [],
+    limitations: [
+      "Interactive CPU, cache, and packet simulators; full OS scheduler and sandboxed Linux shell are planned.",
+    ],
+    view: SystemsLabView,
   },
   {
     id: "research-assistant",
     number: 12,
     title: "Personal Research Assistant",
-    summary: "Source-grounded answers across your library, with citations.",
-    status: "planned",
+    summary: "Source-grounded answers across your library via local FTS5 retrieval and Ollama, with clickable citations.",
+    status: "prototype",
     phase: 2,
-    limitations: ["Needs local AI runtime adapter and the search service."],
+    limitations: [
+      "Uses FTS5 full-text retrieval (no vector embeddings yet) and excludes MINDSCAPE private context.",
+      "Synthesis requires a local Ollama server and pulled model; retrieved sources still display offline.",
+    ],
+    view: ResearchAssistantView,
   },
   {
     id: "mindscape",

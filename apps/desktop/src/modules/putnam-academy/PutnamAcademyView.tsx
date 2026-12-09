@@ -5,6 +5,7 @@ import { useAppSettings } from "../../core/app-settings";
 import type { HintPolicy } from "../../shared/hint-ladder";
 import { HintLadderPanel } from "../../shared/HintLadderPanel";
 import { HintPolicyBar } from "../../shared/HintPolicyBar";
+import { LocalAiNudge } from "../../shared/LocalAiNudge";
 import { MathText } from "../../shared/MathText";
 import { elapsedMs, pauseTimer, resumeTimer } from "../../shared/timer";
 import { PROOF_CHECKLIST, proofChecks } from "./proof-check";
@@ -479,6 +480,22 @@ function ProblemWorkspaceView({ problem, policy, onBack }: { problem: PutnamProb
           nowMono={now}
           getContent={(level) => putnamHint(problem, level)}
           onChange={(ladder) => update({ ...ws, ladder }, true)}
+        />
+        <LocalAiNudge
+          capability="putnam_hinting"
+          noSpoiler={policy.noSpoiler}
+          buildMessages={() => [
+            {
+              role: "system",
+              content:
+                "You are a Socratic mathematics tutor helping on a Putnam proof offline. Give one brief exploratory question, small-case suggestion, or sanity check (under 80 words). NEVER write the full proof or complete solution." +
+                (policy.noSpoiler ? " CRITICAL: Do NOT reveal named theorems or topic tags." : ""),
+            },
+            {
+              role: "user",
+              content: `Putnam ${problemLabel(problem)}\nStatement:\n${problem.statement?.slice(0, 1500) || "(not entered)"}\nMy proof draft:\n${ws.draft.slice(0, 1500) || "(empty)"}\nHints already revealed: ${ws.ladder.revealed.length}/4`,
+            },
+          ]}
         />
       </section>
     </div>

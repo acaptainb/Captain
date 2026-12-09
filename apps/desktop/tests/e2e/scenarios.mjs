@@ -109,12 +109,14 @@ async function playTenSecondRound(page, solves) {
 
 export const scenarios = [
   {
-    name: "shell lists 13 environments and planned modules are honest",
+    name: "shell lists 13 environments and interactive views load cleanly",
     async run(page) {
       assert.equal(await page.text("h1"), "Captain");
       assert.equal((await page.texts(".sidebar li")).length, 13);
       await page.clickButton("Chess & Strategy Center");
-      await page.waitFor("document.querySelector('.panel h2')?.textContent === 'Not built yet'");
+      await page.waitFor("document.querySelector('.chess-board')");
+      await page.clickButton("Programming & Systems Laboratory");
+      await page.waitFor("document.querySelector('.systems-lab')");
       assert.equal(await page.exists(".storage-note"), false, "modules without data show no storage notice");
       // In a plain browser every module says honestly that nothing is saved.
       await page.clickButton("Physics & Engineering Laboratory");
@@ -682,10 +684,12 @@ export const scenarios = [
       await page.waitFor(`document.querySelector('.chart-tooltip .tooltip-date')?.textContent !== ${JSON.stringify(last)}`);
       await page.saveShot("quant-lab");
 
-      // The saved run reproduces exactly.
+      // The saved run reproduces exactly and can be deleted cleanly.
       await page.waitFor("document.querySelectorAll('.runs-table tbody tr').length === 1");
       await page.clickButton("Reproduce", "document.querySelector('.runs-table')");
       await page.waitFor("document.querySelector('.reproduce-ok')");
+      await page.clickButton("Delete", "document.querySelector('.runs-table')");
+      await page.waitFor("!document.querySelector('.runs-table')");
     },
   },
   {
@@ -1306,6 +1310,80 @@ export const scenarios = [
       await page.clickButton("Send");
       await page.waitFor("document.querySelector('.mindscape .errors')");
       assert.match(await page.text(".mindscape .errors"), /requires the Captain desktop app/);
+    },
+  },
+  {
+    name: "knowledge vault & research assistant: note, concept link, FTS5 retrieval, citation jump",
+    async run(page) {
+      await page.clickButton("Knowledge Vault");
+      await page.waitFor("document.querySelector('.add-vault-note')");
+      await page.fill(".add-vault-note input[name=title]", "Spectra Note");
+      await page.fill(".add-vault-note input[name=folder]", "Linear Algebra");
+      await page.fill(".add-vault-note input[name=tags]", "eigenvalues, hermitian");
+      await page.fill(".add-vault-note textarea[name=body]", "Real symmetric matrices always have real eigenvalues and orthogonal eigenvectors.");
+      await page.clickButton("Save note", "document.querySelector('.add-vault-note')");
+      await page.waitFor("document.querySelector('.vault-detail')");
+      assert.match(await page.text(".vault-detail"), /Spectra Note/);
+
+      // Add a physics experiment so we can link across modules and jump via Research Assistant.
+      await page.clickButton("Physics & Engineering Laboratory");
+      await page.waitFor("document.querySelector('.save-panel')");
+      await page.fill("input[aria-label='Experiment name']", "Harmonic Oscillator Link");
+      await page.clickButton("Save experiment", "document.querySelector('.save-panel')");
+      await page.waitFor("document.querySelector('.experiment-list li')");
+
+      await page.clickButton("Knowledge Vault");
+      await page.waitFor("document.querySelector('.vault-detail')");
+      await page.fill("input[aria-label='Connect Captain item']", "Harmonic Oscillator");
+      await page.waitFor("document.querySelector('.vault-link-candidates button')");
+      await page.click(".vault-link-candidates button");
+      await page.waitFor("document.querySelector('.vault-detail')?.textContent.includes('Harmonic Oscillator Link')");
+
+      await page.clickButton("Personal Research Assistant");
+      await page.waitFor("document.querySelector('.research-assistant')");
+      await page.fill("input[aria-label='Research question']", "eigenvalues");
+      await page.clickButton("Ask library");
+      await page.waitFor("document.querySelector('.research-citations li button')");
+      assert.match(await page.text(".research-citations"), /Spectra Note/);
+      await page.click(".research-citations li button");
+      await page.waitFor("document.querySelector('.vault-detail')?.textContent.includes('Spectra Note')");
+    },
+  },
+  {
+    name: "chess & systems lab: legal moves, PGN import/export, puzzles, RISC CPU, cache, TCP",
+    async run(page) {
+      await page.clickButton("Chess & Strategy Center");
+      await page.waitFor("document.querySelector('.chess-board')");
+      await page.fill("textarea[aria-label='PGN']", "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *");
+      await page.clickButton("Import PGN");
+      await page.waitFor("document.querySelector('.chess-moves')?.textContent.includes('Bb5')");
+      await page.fill("input[aria-label='Study title']", "Ruy Lopez Morphy");
+      await page.clickButton("Save game");
+      await page.waitFor("document.querySelector('.chess-center .experiment-list li')");
+      assert.match(await page.text(".chess-center .experiment-list"), /Ruy Lopez Morphy/);
+
+      await page.clickButton("Tactics & Endgames", "document.querySelector('.tabs')");
+      await page.waitFor("document.querySelector('.chess-board button[aria-label^=\"a1\"]')");
+      await page.click("button[aria-label^='a1']");
+      await page.click("button[aria-label^='a8']");
+      await page.waitFor("document.querySelector('.chess-center .notice')?.textContent.includes('Solved')");
+
+      await page.clickButton("Programming & Systems Laboratory");
+      await page.waitFor("document.querySelector('.systems-lab')");
+      await page.clickButton("Run to HALT");
+      await page.waitFor("document.querySelector('.systems-lab')?.textContent.includes('HALTED')");
+      assert.match(await page.text(".systems-lab"), /0x0000000F/);
+
+      await page.clickButton("Cache Simulator");
+      await page.waitFor("document.querySelector('select[aria-label=\"Associativity\"]')");
+      const directMisses = await page.text(".systems-lab .kpi-row");
+      assert.match(directMisses, /0\.0%|25\.0%|100\.0%|Hits \/ Misses/);
+
+      await page.clickButton("TCP / HTTP Packets");
+      await page.waitFor("document.querySelector('.systems-lab .table')");
+      assert.match(await page.text(".systems-lab"), /\[SYN\]/);
+      await page.clickButton("Next packet");
+      assert.match(await page.text(".systems-lab"), /\[SYN, ACK\]/);
     },
   },
 ];

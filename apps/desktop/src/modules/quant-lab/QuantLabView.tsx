@@ -369,6 +369,12 @@ function BacktestPanel({ datasets, runs, onSaved }: { datasets: Dataset[]; runs:
                       }}
                     >
                       Reproduce
+                    </button>{" "}
+                    <button
+                      className="link muted"
+                      onClick={() => void quant.deleteRun(r.id).then(onSaved)}
+                    >
+                      Delete
                     </button>
                   </td>
                 </tr>

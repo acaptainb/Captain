@@ -15,6 +15,9 @@ import type { PaperPortfolio } from "../modules/quant-lab/paper";
 import type { BacktestRun, Dataset, QuantStore, WalkForwardRun } from "../modules/quant-lab/quant-store";
 import type { Experiment, QuantumStore } from "../modules/quantum-studio/quantum-store";
 import type { BookRecord, Bookmark, Highlight, ReaderStore, ReadingPosition } from "../modules/reader/reader-store";
+import type { ChessStore, SavedChessGame } from "../modules/chess-strategy/chess-store";
+import type { VaultNote } from "../modules/knowledge-vault/vault-notes";
+import type { VaultNotesStore } from "../modules/knowledge-vault/vault-store";
 import { elapsedMs } from "../shared/timer";
 import { type Invoke, RecordCollection } from "./records";
 import { SQLITE_BACKEND } from "./storage";
@@ -105,11 +108,17 @@ export class SqliteQuantStore implements QuantStore {
   listRuns() {
     return this.runs.list({ descending: true });
   }
+  async deleteRun(id: string) {
+    await this.runs.delete(id);
+  }
   saveWalkForward(r: WalkForwardRun) {
     return this.walkForwards.put(r.id, r.createdAt, r);
   }
   listWalkForwards() {
     return this.walkForwards.list({ descending: true });
+  }
+  async deleteWalkForward(id: string) {
+    await this.walkForwards.delete(id);
   }
   savePortfolio(p: PaperPortfolio) {
     return this.portfolios.put(p.id, p.createdAt, p);
@@ -271,5 +280,39 @@ export class SqlitePutnamStore implements PutnamStore {
 
   listWorkspaces() {
     return this.workspaces.list();
+  }
+}
+
+export class SqliteVaultNotesStore implements VaultNotesStore {
+  readonly backend = SQLITE_BACKEND;
+  private readonly c: RecordCollection<VaultNote>;
+  constructor(invoke?: Invoke) {
+    this.c = new RecordCollection("vault-notes", invoke);
+  }
+  saveNote(n: VaultNote) {
+    return this.c.put(n.id, n.updatedAt, n);
+  }
+  listNotes() {
+    return this.c.list({ descending: true });
+  }
+  async deleteNote(id: string) {
+    await this.c.delete(id);
+  }
+}
+
+export class SqliteChessStore implements ChessStore {
+  readonly backend = SQLITE_BACKEND;
+  private readonly c: RecordCollection<SavedChessGame>;
+  constructor(invoke?: Invoke) {
+    this.c = new RecordCollection("chess-games", invoke);
+  }
+  saveGame(g: SavedChessGame) {
+    return this.c.put(g.id, g.updatedAt, g);
+  }
+  listGames() {
+    return this.c.list({ descending: true });
+  }
+  async deleteGame(id: string) {
+    await this.c.delete(id);
   }
 }

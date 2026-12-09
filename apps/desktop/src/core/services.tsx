@@ -8,7 +8,9 @@ import { MemoryQuantumStore, type QuantumStore } from "../modules/quantum-studio
 import { MemoryPhysicsStore, type PhysicsStore } from "../modules/physics-lab/physics-store";
 import { type CognitiveStore, MemoryCognitiveStore } from "../modules/cognitive-training/cognitive-store";
 import { isTauri } from "./records";
-import { SqliteCognitiveStore, SqliteDrillHistoryStore, SqlitePhysicsStore, SqlitePracticeStore, SqlitePutnamStore, SqliteQuantStore, SqliteQuantumStore, SqliteReaderStore } from "./sqlite-stores";
+import { type ChessStore, MemoryChessStore } from "../modules/chess-strategy/chess-store";
+import { MemoryVaultNotesStore, type VaultNotesStore } from "../modules/knowledge-vault/vault-store";
+import { SqliteChessStore, SqliteCognitiveStore, SqliteDrillHistoryStore, SqlitePhysicsStore, SqlitePracticeStore, SqlitePutnamStore, SqliteQuantStore, SqliteQuantumStore, SqliteReaderStore, SqliteVaultNotesStore } from "./sqlite-stores";
 import { MEMORY_BACKEND, SQLITE_BACKEND, type StorageBackendInfo } from "./storage";
 import { MemorySettingsStore, type SettingsStore, SqliteSettingsStore } from "./app-settings";
 import { JobManager, MemoryJobStore, SqliteJobStore } from "./jobs";
@@ -35,6 +37,8 @@ export interface CaptainServices {
   quantum: QuantumStore;
   physics: PhysicsStore;
   cognitive: CognitiveStore;
+  vaultNotes: VaultNotesStore;
+  chess: ChessStore;
   settings: SettingsStore;
   jobs: JobManager;
   /** Library-wide search over saved, non-sensitive items (D-048). */
@@ -55,6 +59,8 @@ function withLookup(storage: StorageBackendInfo, stores: Stores): CaptainService
     "quantum-studio": stores.quantum,
     "physics-lab": stores.physics,
     "cognitive-training": stores.cognitive,
+    "knowledge-vault": stores.vaultNotes,
+    "chess-strategy": stores.chess,
   };
   return { storage, ...stores, backendFor: (id) => byModule[id]?.backend ?? null };
 }
@@ -67,6 +73,8 @@ export function createBrowserServices(): CaptainServices {
   const quant = new MemoryQuantStore();
   const quantum = new MemoryQuantumStore();
   const physics = new MemoryPhysicsStore();
+  const vaultNotes = new MemoryVaultNotesStore();
+  const chess = new MemoryChessStore();
   return withLookup(MEMORY_BACKEND, {
     drillHistory: new MemoryDrillHistoryStore(),
     practice,
@@ -76,6 +84,8 @@ export function createBrowserServices(): CaptainServices {
     quantum,
     physics,
     cognitive: new MemoryCognitiveStore(),
+    vaultNotes,
+    chess,
     settings: new MemorySettingsStore(),
     jobs: new JobManager(new MemoryJobStore(), browserWorkerFactory),
     search: new MemorySearchService({
@@ -88,14 +98,16 @@ export function createBrowserServices(): CaptainServices {
       "physics-experiments": () => physics.listExperiments(),
       "reader-books": () => reader.listBooks(),
       "putnam-problems": () => putnam.listProblems(),
+      "vault-notes": () => vaultNotes.listNotes(),
+      "chess-games": () => chess.listGames(),
     }),
     ai: new UnavailableAiService(),
   });
 }
 
 /**
- * Desktop app: all stores (including Reader, Putnam, and encrypted EPUB
- * originals) persist inside the SQLCipher vault (doc 06, D-039, D-045).
+ * Desktop app: all stores (including Reader, Putnam, Knowledge Vault, Chess,
+ * and encrypted EPUB originals) persist inside the SQLCipher vault (doc 06, D-039, D-045).
  */
 export function createDesktopServices(): CaptainServices {
   return withLookup(SQLITE_BACKEND, {
@@ -107,6 +119,8 @@ export function createDesktopServices(): CaptainServices {
     quantum: new SqliteQuantumStore(),
     physics: new SqlitePhysicsStore(),
     cognitive: new SqliteCognitiveStore(),
+    vaultNotes: new SqliteVaultNotesStore(),
+    chess: new SqliteChessStore(),
     settings: new SqliteSettingsStore(),
     jobs: new JobManager(new SqliteJobStore(), browserWorkerFactory),
     search: new SqliteSearchService(tauriInvoke as Invoke),

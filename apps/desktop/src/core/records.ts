@@ -23,6 +23,8 @@ export type Collection =
   | "reader-highlights"
   | "putnam-problems"
   | "putnam-workspaces"
+  | "vault-notes"
+  | "chess-games"
   | "app-settings"
   | "jobs";
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { FocusTarget } from "./core/focus";
+import { type FocusTarget, NavigateProvider } from "./core/focus";
 import type { SearchResult } from "./core/search";
 import { registry } from "./modules";
 import { AppSettingsProvider, useAppSettings } from "./core/app-settings";
@@ -32,6 +32,10 @@ const KEYWORDS: Record<string, string[]> = {
   "quantum-studio": ["qubit", "circuit", "bloch", "entanglement", "gates"],
   "physics-lab": ["rlc", "circuit", "oscillator", "damping", "electronics"],
   "cognitive-training": ["n-back", "stroop", "memory", "attention", "game"],
+  "knowledge-vault": ["notes", "library", "tags", "concepts", "links"],
+  "chess-strategy": ["chess", "pgn", "fen", "tactics", "board"],
+  "systems-lab": ["cpu", "assembly", "cache", "tcp", "packets", "architecture"],
+  "research-assistant": ["rag", "citations", "research", "ask", "ollama"],
   mindscape: ["chat", "companion", "freeflow", "reflection", "ollama", "local ai"],
 };
 
@@ -97,6 +101,16 @@ function Shell({ onLock }: { onLock: () => void }) {
   const open = useCallback((id: string) => setRoute({ kind: "module", id }), []);
   const focusCount = useRef(0);
   const openResult = useCallback((r: SearchResult) => setRoute({ kind: "module", id: r.moduleId, focus: { collection: r.collection, id: r.id }, nonce: ++focusCount.current }), []);
+  const navigateItem = useCallback(
+    (t: { moduleId: string; collection?: string; id?: string }) =>
+      setRoute({
+        kind: "module",
+        id: t.moduleId,
+        focus: t.collection && t.id ? { collection: t.collection, id: t.id } : undefined,
+        nonce: ++focusCount.current,
+      }),
+    [],
+  );
 
   const commands = useMemo<Command[]>(
     () => [
@@ -188,6 +202,7 @@ function Shell({ onLock }: { onLock: () => void }) {
           {/* key resets the boundary (and view state) on navigation */}
           {/* Views read their defaults from settings when they mount, so wait for stored settings first. */}
           {loaded && (
+          <NavigateProvider value={navigateItem}>
           <ErrorBoundary key={routeKey(route)}>
             {active ? (
               <ModulePage module={active} focus={route.kind === "module" ? (route.focus ?? null) : null} />
@@ -199,6 +214,7 @@ function Shell({ onLock }: { onLock: () => void }) {
               <Home modules={registry.modules} onOpen={open} />
             )}
           </ErrorBoundary>
+          </NavigateProvider>
           )}
         </main>
         {paletteOpen && <CommandPalette commands={commands} search={search} onOpenResult={openResult} onClose={() => setPaletteOpen(false)} />}
