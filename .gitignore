@@ -1,0 +1,15 @@
+node_modules/
+dist/
+target/
+coverage/
+*.log
+.env
+.env.*
+# Local user data must never be committed
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+**/tests/e2e/artifacts/
+**/src-tauri/target/
+**/src-tauri/gen/schemas/

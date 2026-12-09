@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Main window: core window/app behaviour only. No shell, filesystem, HTTP or opener plugins (doc 06 §5). App storage commands are the only extra surface.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

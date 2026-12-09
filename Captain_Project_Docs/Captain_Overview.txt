@@ -1,0 +1,97 @@
+Captain — PERSONAL INTELLIGENCE & SIMULATION ENVIRONMENT
+Draft 0.1 | 7 December 2026 | Windows-first | Local-first
+
+PURPOSE
+Captain is one modular desktop application for learning, problem-solving, reading,
+research, simulation, games, quantitative experimentation, and private conversation.
+It is intended to be used for years, not built as a disposable résumé project.
+
+THIRTEEN ENVIRONMENTS
+1. Knowledge Vault
+2. Competitive Programming Academy (Codeforces, ICPC, interview preparation)
+3. Putnam Mathematics Academy (proof writing, progressive no-spoiler hints)
+4. Mathematics & Quantitative Reasoning Gym (Zetamac-style and advanced quant math)
+5. Quant Research & Paper-Trading Laboratory (stocks, fundamentals, strategies,
+   backtesting, Monte Carlo, volatility and risk modeling)
+6. Physics & Engineering Laboratory
+7. Quantum Computing Studio
+8. Cognitive Training Center (memory, attention, reaction, spatial, logic)
+9. Reading Environment (EPUB/PDF, Bionic-style typography, annotations, study)
+10. Chess & Strategy Center
+11. Programming & Computer Systems Laboratory
+12. Personal Research Assistant
+13. MINDSCAPE (private freeflow, companion, hypothetical scenarios, reflection,
+    ADHD-friendly task support, optional local voice)
+
+SHARED SYSTEMS
+- Windows-first desktop shell; macOS secondary.
+- Local SQLite database, FTS full-text search, encrypted file vault.
+- Background job system for imports, indexing, model downloads, simulations.
+- Local AI Core with model registry, capability-based routing, model load/unload,
+  hardware-aware memory management, embeddings, and benchmarking.
+- Personal profile, progress tracking, concept graph, optional gamification.
+- Local-first operation; no permanent Claude/OpenAI/hosted AI API dependency.
+- Global search, citations/provenance, backup/restore, diagnostics, new-ideas backlog.
+
+LOCAL AI
+Use a replaceable local runtime adapter (Ollama first, llama.cpp alternative).
+Different models handle quick classification, general conversation, specialist coding/math,
+advanced reasoning, embeddings, speech recognition, and text-to-speech. Modules request
+capabilities, not hardcoded model names. Cloud AI is disabled by default. Model switching
+must be asynchronous and must never freeze the app. Keep a model pinned during a
+MINDSCAPE conversation for consistency.
+
+KNOWLEDGE AND DATA
+Import user-owned or permitted documents/books/datasets. Preserve originals, extract text,
+store metadata and provenance, index by page/chapter, support FTS and later semantic search.
+For problem archives, distinguish metadata APIs from full statement/editorial rights.
+Use source links or user-provided materials where full copying is not permitted. Do not
+bypass DRM or redistribute imported books/problem statements.
+
+SECURITY
+Use vetted authenticated encryption for data at rest. Proposed design: Argon2id-derived
+key-encryption key wraps a random data-encryption key; AES-256-GCM or another reviewed
+AEAD protects data. Evaluate encrypted SQLite (for example SQLCipher) and ensure WAL,
+indexes, temporary files, object storage, and backups are covered. RSA is not the bulk
+DB encryption method. Do not use predictable weekday passwords. Optional Windows Hello
+or a genuine second factor can supplement a master password. Include recovery, encrypted
+backup, key rotation, and security review. Never claim absolute or audited security until
+that is true.
+
+PERFORMANCE
+Navigation, local search, math games, and simulations do not depend on an LLM or network.
+Heavy work runs in background workers; UI remains responsive. Use pagination/virtualization,
+prepared DB queries, incremental indexing, model residency limits, crash recovery, and
+measured performance tests. Arbitrary code must not execute in the main process; use an
+OS-level sandbox with resource and filesystem/network controls.
+
+FIRST 24 HOURS
+Build a working foundation and end-to-end vertical slices, not every feature at production
+quality: desktop shell; typed module structure; SQLite/migrations; safe vault foundation;
+one document import/search path; one local model runtime; Codeforces metadata adapter;
+practice tracking and hint workflow; Putnam proof workspace; deterministic math drill;
+basic reader; optional local MINDSCAPE text chat; small quant CSV/backtest proof of concept;
+Windows build and regression tests. If a security feature cannot be implemented and tested
+properly, keep sensitive data out of the prototype rather than shipping weak crypto.
+
+NEW IDEAS AND FUTURE IMPROVEMENTS
+A permanent open section exists in 09_New_Ideas_and_Future_Improvements.md. Every new idea
+gets a dated ID, its user value, affected environments, dependencies, data/privacy/performance
+impact, smallest useful version, acceptance criteria, and status. Preserve ideas even when
+parked. The architecture is intentionally expandable.
+
+DOCUMENT PACK
+README.md
+01_Product_Blueprint.md
+02_Technical_Architecture.md
+03_Module_Specifications.md
+04_Knowledge_and_Data_Ingestion.md
+05_Local_AI_and_Model_Orchestration.md
+06_Security_and_Privacy.md
+07_Performance_Reliability_and_Testing.md
+08_24_Hour_Build_Plan_and_Roadmap.md
+09_New_Ideas_and_Future_Improvements.md
+10_Decisions_Risks_and_Open_Questions.md
+11_References_and_Research_Notes.md
+Captain_Complete_Project_Plan.md
+Captain_Overview.txt
