@@ -21,8 +21,17 @@ export const SOURCES = [
 export type SourceId = (typeof SOURCES)[number]["id"];
 
 /**
- * A problem known to Captain. Statements are NOT stored: only metadata and a link
- * (doc 04 §8: full statements only where rights allow).
+ * Sample input/output pair stored for offline study.
+ */
+export interface ProblemExample {
+  input: string;
+  output: string;
+}
+
+/**
+ * A problem known to Captain. Official API entries keep metadata + links only;
+ * CC-BY-4.0 datasets (like open-r1/codeforces) and private study notes may also
+ * carry statements, sample I/O, and editorials offline.
  */
 export interface ProblemRecord {
   id: string;
@@ -40,8 +49,19 @@ export interface ProblemRecord {
   sourceRating: number | null;
   /** Source-provided number of solvers, when the source reports it. */
   sourceSolvedCount: number | null;
+  /** Optional offline problem content (from CC-BY-4.0 open-r1/codeforces or user notes). */
+  timeLimitSeconds?: number | null;
+  memoryLimitMb?: number | null;
+  statement?: string | null;
+  inputFormat?: string | null;
+  outputFormat?: string | null;
+  interactionFormat?: string | null;
+  note?: string | null;
+  examples?: ProblemExample[];
+  editorial?: string | null;
+  license?: string | null;
   /** How the record entered Captain. */
-  origin: "manual" | "codeforces-file";
+  origin: "manual" | "codeforces-file" | "open-r1-pack" | "open-r1-file";
   addedAt: string;
 }
 

@@ -1387,4 +1387,30 @@ export const scenarios = [
       assert.match(await page.text(".systems-lab"), /\[SYN, ACK\]/);
     },
   },
+  {
+    name: "programming academy: load 468-problem Open-R1 offline pack with KaTeX statements, samples, and editorials",
+    async run(page) {
+      await page.clickButton("Competitive Programming Academy");
+      await page.waitFor("document.querySelector('.empty-problems button')");
+      await page.clickButton("Load Open-R1 Codeforces pack");
+      await page.waitFor("document.querySelectorAll('.problem-table tbody tr').length === 50", 15_000);
+      assert.match(await page.text(".ok-line[role=status]"), /468 added/);
+
+      await page.fill("select[aria-label='Wait between hints']", "0");
+      await page.fill("input[aria-label='Search problems']", "Subsequence Update");
+      await page.waitFor("document.querySelectorAll('.problem-table tbody tr').length >= 1");
+      await page.clickButton("Subsequence Update", "document.querySelector('.problem-table')");
+      await page.waitFor("document.querySelector('.cp-statement')");
+      assert.match(await page.text(".cp-statement"), /Input 1/);
+      assert.ok(await page.exists(".cp-statement .katex"));
+
+      await page.clickButton("Start attempt");
+      await page.waitFor("document.querySelector('.attempt')");
+      for (let level = 1; level <= 5; level++) {
+        await page.clickButton(`Reveal hint ${level}`);
+        await page.waitFor(`document.querySelectorAll('.hint-list li').length === ${level}`);
+      }
+      assert.match((await page.texts(".hint-list .provenance"))[4], /Editorial|open-r1\/codeforces/);
+    },
+  },
 ];

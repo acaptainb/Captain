@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { type HintContent, type HintLevel, type HintPolicy, type LadderState, type LevelNames, checkReveal, nextLevel, provenanceLabel, reveal } from "./hint-ladder";
+import { MathText } from "./MathText";
 
 /**
  * Shared hint UI. The panel enforces the ladder rules (via hint-ladder.ts) and
@@ -40,7 +41,7 @@ export function HintLadderPanel({
         {ladder.revealed.map((h) => (
           <li key={h.level}>
             <strong>{levelNames[h.level]}</strong>
-            <p className="hint-text">{h.text}</p>
+            <MathText className="hint-text" text={h.text} />
             {h.url && (
               <a href={h.url} target="_blank" rel="noreferrer noopener">
                 {h.url} ↗

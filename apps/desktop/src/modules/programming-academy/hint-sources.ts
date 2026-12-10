@@ -7,6 +7,7 @@
  * Future sources (local AI grounded in an editorial) implement the same interface.
  */
 import type { HintContent, HintLevel, LevelNames } from "../../shared/hint-ladder";
+import { normalizeCfMath } from "./open-r1";
 import type { ProblemRecord } from "./practice";
 import { getTopic } from "./taxonomy";
 
@@ -57,10 +58,30 @@ export const genericHintSource: HintSource = {
           provenance: { kind: "generic" },
         };
       }
-      case 5:
-        // An outline needs knowledge of this specific problem; generic text would be dishonest.
-        return null;
+      case 5: {
+        if (!problem.editorial) {
+          // An outline needs knowledge of this specific problem; generic text would be dishonest.
+          return null;
+        }
+        const firstPara = normalizeCfMath(problem.editorial)
+          .split(/\n{2,}/)
+          .map((p) => p.trim())
+          .find((p) => p.length > 0);
+        if (!firstPara) return null;
+        const snippet = firstPara.length > 420 ? `${firstPara.slice(0, 417)}…` : firstPara;
+        return {
+          text: snippet,
+          provenance: { kind: "editorial", sourceId: problem.sourceId ?? problem.id, passageRef: "Opening observation (open-r1/codeforces)" },
+        };
+      }
       case 6:
+        if (problem.editorial) {
+          return {
+            text: normalizeCfMath(problem.editorial),
+            url: problem.editorialUrl ?? undefined,
+            provenance: { kind: "editorial", sourceId: problem.sourceId ?? problem.id, passageRef: "Editorial (open-r1/codeforces, CC-BY-4.0)" },
+          };
+        }
         return problem.editorialUrl
           ? { text: "Open the editorial for the full solution.", url: problem.editorialUrl, provenance: { kind: "editorial-link", url: problem.editorialUrl } }
           : null;

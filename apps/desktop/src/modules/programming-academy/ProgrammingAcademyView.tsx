@@ -6,9 +6,11 @@ import type { HintPolicy } from "../../shared/hint-ladder";
 import { HintLadderPanel } from "../../shared/HintLadderPanel";
 import { HintPolicyBar } from "../../shared/HintPolicyBar";
 import { LocalAiNudge } from "../../shared/LocalAiNudge";
+import { MathText } from "../../shared/MathText";
 import { elapsedMs, pauseTimer, resumeTimer } from "../../shared/timer";
 import { CodeforcesFileError, IMPORT_LIMITS, type ImportPlan, parseCodeforcesFileText, planImport, summarizeSkipped } from "./codeforces-import";
 import { CP_LEVEL_NAMES, genericHintSource } from "./hint-sources";
+import { OPEN_R1_COUNT, loadOpenR1Pack, normalizeCfMath } from "./open-r1";
 import { EMPTY_QUERY, type ProblemQuery, paginate, parseRatingBound, queryProblems } from "./problem-query";
 import {
   type AttemptRecord,
@@ -89,6 +91,8 @@ export function ProgrammingAcademyView() {
   const [openId, setOpenId] = useState<string | null>(useFocusTarget("cp-problems"));
   const { hintDefaults } = useAppSettings().settings;
   const [policy, setPolicy] = useState<HintPolicy>(() => hintDefaults);
+  const [loadingPack, setLoadingPack] = useState(false);
+  const [packNotice, setPackNotice] = useState<string | null>(null);
 
   if (data.error) return <p className="errors" role="alert">Could not load practice data: {data.error}</p>;
   if (!data.problems) return <p className="muted">Loading…</p>;
@@ -110,9 +114,39 @@ export function ProgrammingAcademyView() {
       {tab === "problems" ? (
         <>
           <HintPolicyBar policy={policy} onChange={setPolicy} />
-          <ProblemList problems={data.problems} attempts={data.attempts} noSpoiler={policy.noSpoiler} onOpen={setOpenId} />
+          <ProblemList
+            problems={data.problems}
+            attempts={data.attempts}
+            noSpoiler={policy.noSpoiler}
+            onOpen={setOpenId}
+            loadingPack={loadingPack}
+            onLoadOpenR1={async () => {
+              setLoadingPack(true);
+              setPackNotice(null);
+              try {
+                const pack = await loadOpenR1Pack(new Date(), newId);
+                const plan = planImport(pack, data.problems ?? []);
+                if (plan.toAdd.length > 0) await data.saveProblems(plan.toAdd);
+                setPackNotice(`Loaded Open-R1 Codeforces offline pack: ${plan.toAdd.length} added, ${plan.alreadyPresent} already saved.`);
+              } finally {
+                setLoadingPack(false);
+              }
+            }}
+          />
+          {packNotice && <p className="ok-line" role="status">{packNotice}</p>}
           <AddProblem existing={data.problems} onAdd={data.saveProblem} />
-          <CodeforcesImport existing={data.problems} onImport={data.saveProblems} />
+          <CodeforcesImport existing={data.problems} onImport={data.saveProblems} loadingPack={loadingPack} onLoadOpenR1={async () => {
+              setLoadingPack(true);
+              setPackNotice(null);
+              try {
+                const pack = await loadOpenR1Pack(new Date(), newId);
+                const plan = planImport(pack, data.problems ?? []);
+                if (plan.toAdd.length > 0) await data.saveProblems(plan.toAdd);
+                setPackNotice(`Loaded Open-R1 Codeforces offline pack: ${plan.toAdd.length} added, ${plan.alreadyPresent} already saved.`);
+              } finally {
+                setLoadingPack(false);
+              }
+          }} />
         </>
       ) : (
         <ProgressTable problems={data.problems} attempts={data.attempts} />
@@ -156,11 +190,15 @@ function ProblemList({
   attempts,
   noSpoiler,
   onOpen,
+  onLoadOpenR1,
+  loadingPack,
 }: {
   problems: ProblemRecord[];
   attempts: AttemptRecord[];
   noSpoiler: boolean;
   onOpen: (id: string) => void;
+  onLoadOpenR1: () => Promise<void>;
+  loadingPack: boolean;
 }) {
   const [query, setQuery] = useState<ProblemQuery>(EMPTY_QUERY);
   const [minRating, setMinRating] = useState("");
@@ -180,7 +218,12 @@ function ProblemList({
     <section className="panel">
       <h2>Problems</h2>
       {problems.length === 0 ? (
-        <p className="muted empty-problems">No problems yet. Add one below or import Codeforces metadata: Captain stores metadata and links, not statements.</p>
+        <div className="empty-problems">
+          <p className="muted">No problems yet. Load the curated offline Open-R1 Codeforces pack (statements, samples, and editorials included), add one below, or import Codeforces JSON.</p>
+          <button type="button" className="primary" disabled={loadingPack} onClick={() => void onLoadOpenR1()}>
+            {loadingPack ? "Loading offline pack…" : `Load Open-R1 Codeforces pack (${OPEN_R1_COUNT} problems)`}
+          </button>
+        </div>
       ) : (
         <>
           <div className="query-bar">
@@ -255,7 +298,17 @@ type ImportState =
   | { kind: "done"; added: number };
 
 /** Imports problem metadata from a problemset.problems response the user saved themselves. */
-function CodeforcesImport({ existing, onImport }: { existing: ProblemRecord[]; onImport: (ps: readonly ProblemRecord[]) => Promise<void> }) {
+function CodeforcesImport({
+  existing,
+  onImport,
+  loadingPack,
+  onLoadOpenR1,
+}: {
+  existing: ProblemRecord[];
+  onImport: (ps: readonly ProblemRecord[]) => Promise<void>;
+  loadingPack: boolean;
+  onLoadOpenR1: () => Promise<void>;
+}) {
   const [state, setState] = useState<ImportState>({ kind: "idle" });
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -280,16 +333,20 @@ function CodeforcesImport({ existing, onImport }: { existing: ProblemRecord[]; o
 
   return (
     <section className="panel cf-import">
-      <h2>Import Codeforces problem metadata</h2>
+      <h2>Import Codeforces problems</h2>
+      <div className="actions" style={{ marginBottom: "0.75rem" }}>
+        <button type="button" disabled={loadingPack} onClick={() => void onLoadOpenR1()}>
+          {loadingPack ? "Loading offline pack…" : `Load Open-R1 Codeforces offline pack (${OPEN_R1_COUNT} problems, CC-BY-4.0)`}
+        </button>
+      </div>
       <p className="muted">
-        In your browser, open{" "}
+        Or choose a local JSON/JSONL file: either a Codeforces API response from{" "}
         <a href="https://codeforces.com/api/problemset.problems" target="_blank" rel="noreferrer noopener">
           codeforces.com/api/problemset.problems ↗
         </a>{" "}
-        and save the page as a <code>.json</code> file, then choose it here. Captain does not connect to Codeforces itself. The file holds names, tags, ratings and
-        solve counts only; statements stay on Codeforces.
+        (metadata & links) or an <code>open-r1/codeforces</code> JSON/JSONL export (includes statements, samples, and editorials).
       </p>
-      <input ref={fileRef} type="file" accept=".json,application/json" aria-label="Codeforces JSON file" onChange={(e) => void onFile(e.target.files?.[0])} />
+      <input ref={fileRef} type="file" accept=".json,.jsonl,application/json" aria-label="Codeforces JSON file" onChange={(e) => void onFile(e.target.files?.[0])} />
       {state.kind === "reading" && <p className="muted">Reading file…</p>}
       {state.kind === "importing" && <p className="muted">Importing…</p>}
       {state.kind === "error" && (
@@ -430,12 +487,15 @@ function ProblemDetail({
         <p className="muted">
           {sourceLabel(problem.source)} {problem.sourceId ?? ""}
           {problem.sourceRating !== null && ` · rating ${problem.sourceRating} (from source)`}
+          {problem.timeLimitSeconds != null && ` · ${problem.timeLimitSeconds}s`}
+          {problem.memoryLimitMb != null && ` · ${problem.memoryLimitMb} MB`}
           {problem.sourceSolvedCount !== null && ` · solved by ${problem.sourceSolvedCount.toLocaleString()} as of ${new Date(problem.addedAt).toLocaleDateString()}`}
+          {problem.license && ` · ${problem.license}`}
         </p>
         <p>
           {problem.url ? (
             <a href={problem.url} target="_blank" rel="noreferrer noopener">
-              Open the problem statement ↗
+              Open on {sourceLabel(problem.source)} ↗
             </a>
           ) : (
             <span className="muted">No link saved.</span>
@@ -451,6 +511,53 @@ function ProblemDetail({
             </button>
           )}
         </p>
+        {problem.statement && (
+          <div className="cp-statement">
+            <h3>Statement</h3>
+            <MathText text={normalizeCfMath(problem.statement)} />
+            {problem.inputFormat && (
+              <>
+                <h4>Input</h4>
+                <MathText text={normalizeCfMath(problem.inputFormat)} />
+              </>
+            )}
+            {problem.outputFormat && (
+              <>
+                <h4>Output</h4>
+                <MathText text={normalizeCfMath(problem.outputFormat)} />
+              </>
+            )}
+            {problem.interactionFormat && (
+              <>
+                <h4>Interaction</h4>
+                <MathText text={normalizeCfMath(problem.interactionFormat)} />
+              </>
+            )}
+            {problem.examples && problem.examples.length > 0 && (
+              <div className="cp-examples">
+                <h4>Examples</h4>
+                {problem.examples.map((ex, i) => (
+                  <div key={i} className="cp-example-grid">
+                    <div>
+                      <span className="muted">Input {i + 1}</span>
+                      <pre className="cp-sample-pre">{ex.input}</pre>
+                    </div>
+                    <div>
+                      <span className="muted">Output {i + 1}</span>
+                      <pre className="cp-sample-pre">{ex.output}</pre>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {problem.note && (
+              <>
+                <h4>Note</h4>
+                <MathText text={normalizeCfMath(problem.note)} />
+              </>
+            )}
+          </div>
+        )}
       </section>
       {active ? (
         <ActiveAttempt key={active.id} problem={problem} attempt={active} policy={policy} onSave={onSaveAttempt} />
@@ -549,7 +656,7 @@ function ActiveAttempt({ problem, attempt, policy, onSave }: { problem: ProblemR
           },
           {
             role: "user",
-            content: `Problem: ${problem.title} (${sourceLabel(problem.source)} ${problem.sourceId ?? ""})\nMy notes:\n${a.notes.slice(0, 1200) || "(none)"}\nMy draft code snippet:\n${a.code.slice(0, 1200) || "(none)"}\nHints already revealed: ${a.ladder.revealed.length}/4`,
+            content: `Problem: ${problem.title} (${sourceLabel(problem.source)} ${problem.sourceId ?? ""})\n${problem.statement ? `Statement:\n${problem.statement.slice(0, 1800)}\n` : ""}My notes:\n${a.notes.slice(0, 1000) || "(none)"}\nMy draft code snippet:\n${a.code.slice(0, 1000) || "(none)"}\nHints already revealed: ${a.ladder.revealed.length}/4`,
           },
         ]}
       />

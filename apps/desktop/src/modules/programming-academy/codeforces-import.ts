@@ -12,6 +12,7 @@
  * whole import.
  */
 import { type ProblemRecord, codeforcesUrl } from "./practice";
+import { parseOpenR1Rows } from "./open-r1";
 import { mapCodeforcesTags } from "./taxonomy";
 
 export const IMPORT_LIMITS = {
@@ -120,13 +121,46 @@ export function parseCodeforcesProblemset(json: unknown, now: Date, newId: () =>
   return { problems, skipped };
 }
 
-/** Parses file text; JSON syntax errors become a readable CodeforcesFileError. */
+/** Parses Codeforces API JSON or open-r1/codeforces JSON/JSONL exports; syntax errors become CodeforcesFileError. */
 export function parseCodeforcesFileText(text: string, now: Date, newId: () => string): CodeforcesParseResult {
+  const trimmed = text.trim();
+  if (!trimmed) throw new CodeforcesFileError("The file is empty.");
   let json: unknown;
   try {
-    json = JSON.parse(text);
+    json = JSON.parse(trimmed);
   } catch {
+    // Try JSONL (one Open-R1 JSON object per line).
+    if (trimmed.includes("\n")) {
+      const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const rows: unknown[] = [];
+      for (const line of lines) {
+        try {
+          rows.push(JSON.parse(line));
+        } catch {
+          throw new CodeforcesFileError("The file is not valid JSON or JSONL.");
+        }
+      }
+      if (rows.length > IMPORT_LIMITS.maxProblems) {
+        throw new CodeforcesFileError(`The file lists ${rows.length} problems; the limit is ${IMPORT_LIMITS.maxProblems}.`);
+      }
+      return parseOpenR1Rows(rows, "open-r1-file", now, newId);
+    }
     throw new CodeforcesFileError("The file is not valid JSON.");
+  }
+  if (Array.isArray(json)) {
+    if (json.length > IMPORT_LIMITS.maxProblems) {
+      throw new CodeforcesFileError(`The file lists ${json.length} problems; the limit is ${IMPORT_LIMITS.maxProblems}.`);
+    }
+    return parseOpenR1Rows(json, "open-r1-file", now, newId);
+  }
+  if (isObject(json) && Array.isArray(json.rows)) {
+    if (json.rows.length > IMPORT_LIMITS.maxProblems) {
+      throw new CodeforcesFileError(`The file lists ${json.rows.length} problems; the limit is ${IMPORT_LIMITS.maxProblems}.`);
+    }
+    return parseOpenR1Rows(json.rows, "open-r1-file", now, newId);
+  }
+  if (isObject(json) && (isObject(json.row) || typeof json.contest_id === "string" || typeof json.description === "string")) {
+    return parseOpenR1Rows([json], "open-r1-file", now, newId);
   }
   return parseCodeforcesProblemset(json, now, newId);
 }

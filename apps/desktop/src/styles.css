@@ -429,3 +429,7 @@ button.link.danger { color: var(--danger); font-size: 0.8em; }
 .research-citations li { margin-bottom: 0.5rem; }
 .research-answer { white-space: pre-wrap; }
 .ai-nudge { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
+.cp-statement { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+.cp-statement h4 { margin: 0.9rem 0 0.35rem; font-size: 0.95rem; color: var(--accent); }
+.cp-example-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 0.65rem; }
+.cp-sample-pre { margin: 0.25rem 0 0; padding: 0.55rem 0.75rem; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); font-family: var(--mono); font-size: 0.85em; overflow-x: auto; white-space: pre-wrap; }

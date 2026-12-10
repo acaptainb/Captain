@@ -46,8 +46,8 @@ const MODULES: CaptainModule[] = [
     status: "prototype",
     phase: 1,
     limitations: [
-      "Problems are added by hand or imported from a Codeforces API file you save yourself; Captain does not sync with Codeforces on its own. Only metadata and links are stored.",
-      "Hints are generic problem-solving prompts plus this problem's own tags and editorial link. Problem-specific hints need a local model or stored editorial.",
+      "Includes the curated 468-problem Open-R1 Codeforces pack (CC-BY-4.0: statements, samples, editorials), plus manual additions or Codeforces JSON/JSONL imports; no live scraping.",
+      "Editorial-backed hints apply to problems carrying an offline editorial or local AI nudge; others use generic prompts.",
       "Code is saved but never run: there is no sandboxed runner yet.",
     ],
     view: ProgrammingAcademyView,
