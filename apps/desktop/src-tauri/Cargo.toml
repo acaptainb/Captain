@@ -26,6 +26,8 @@ getrandom = "0.4"
 sha2 = "0.11"
 zeroize = "1.9"
 data-encoding = "2.11"
+# PDF text extraction per page inside Tauri host (doc 04 §3).
+pdf-extract = "0.12"
 
 [profile.release]
 codegen-units = 1

@@ -8,8 +8,8 @@
  * and everything is shown through React's escaping.
  */
 
-/** "epub": the stored text is the extracted block list as JSON (see epub.ts); the original bytes are kept separately. */
-export type DocFormat = "txt" | "md" | "epub";
+/** "epub" / "pdf": the stored text is the extracted block list as JSON; original bytes are stored in the encrypted object store. */
+export type DocFormat = "txt" | "md" | "epub" | "pdf";
 
 export interface Block {
   index: number;
@@ -38,6 +38,7 @@ export function formatFromName(name: string): DocFormat | null {
   if (ext === "txt") return "txt";
   if (ext === "md" || ext === "markdown") return "md";
   if (ext === "epub") return "epub";
+  if (ext === "pdf") return "pdf";
   return null;
 }
 
@@ -71,7 +72,7 @@ export function blocksToDocument(raw: readonly Omit<Block, "index">[]): ParsedDo
 }
 
 export function parseDocument(raw: string, format: DocFormat): ParsedDocument {
-  if (format === "epub") return blocksToDocument((JSON.parse(raw) as { blocks: Omit<Block, "index">[] }).blocks);
+  if (format === "epub" || format === "pdf") return blocksToDocument((JSON.parse(raw) as { blocks: Omit<Block, "index">[] }).blocks);
   const text = normaliseNewlines(raw);
   const blocks: Block[] = [];
   const push = (b: Omit<Block, "index">) => {

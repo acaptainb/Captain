@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use storage::{migrate_plaintext_to_encrypted, RecordIn, SearchEntry, SearchHit, SearchStatus, SearchText, StorageInfo, Store};
 use tauri::{AppHandle, Emitter, Manager, State};
-use vault::{calibrate, change_password, create, delete_object, load_object, save_object, sqlcipher_key_hex, unlock_with_password, unlock_with_recovery, SecretKey, VaultHeader};
+use vault::{calibrate, change_password, create, create_backup, delete_object, load_object, open_and_verify_backup, save_object, sqlcipher_key_hex, unlock_with_password, unlock_with_recovery, verify_backup, BackupSummary, SecretKey, VaultHeader};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -302,6 +302,119 @@ fn ai_cancel(ai_mgr: State<'_, Arc<AiManager>>, request_id: String) {
     ai_mgr.cancel(&request_id);
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PdfExtractOut {
+    title: Option<String>,
+    author: Option<String>,
+    pages: Vec<String>,
+}
+
+const MAX_PDF_BYTES: usize = 20 * 1024 * 1024;
+
+#[tauri::command]
+async fn extract_pdf_pages(bytes: Vec<u8>) -> CmdResult<PdfExtractOut> {
+    if bytes.len() > MAX_PDF_BYTES {
+        return Err("PDF exceeds 20 MB limit".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<PdfExtractOut> {
+        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]);
+        if !head.contains("%PDF-") {
+            return Err("Not a valid PDF file (missing %PDF- header).".into());
+        }
+        let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            pdf_extract::extract_text_from_mem_by_pages(&bytes)
+        }))
+        .map_err(|_| "Could not decode PDF structure cleanly.".to_string())?
+        .map_err(|e| {
+            let msg = e.to_string();
+            if msg.to_lowercase().contains("encrypt") || msg.to_lowercase().contains("password") {
+                "This PDF is encrypted or password-protected. Only DRM-free PDFs can be opened.".into()
+            } else {
+                format!("Could not extract PDF text: {msg}")
+            }
+        })?;
+        Ok(PdfExtractOut {
+            title: None,
+            author: None,
+            pages: parsed,
+        })
+    })
+    .await
+    .map_err(err)?
+}
+
+#[tauri::command]
+async fn vault_export_backup(vault: State<'_, Arc<VaultManager>>, created_at: String) -> CmdResult<Vec<u8>> {
+    let vm = vault.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<Vec<u8>> {
+        let header = vm.read_header()?;
+        let guard = vm.inner.lock().expect("vault mutex poisoned");
+        let store = guard.store.as_ref().ok_or_else(|| "vault is locked".to_string())?;
+        let dek = guard.dek.as_ref().ok_or_else(|| "vault is locked".to_string())?;
+        store.checkpoint().map_err(err)?;
+        create_backup(&header, dek, &vm.db_path, &vm.objects_dir, created_at).map_err(err)
+    })
+    .await
+    .map_err(err)?
+}
+
+#[tauri::command]
+async fn vault_verify_backup(bytes: Vec<u8>, secret: String, is_recovery: bool) -> CmdResult<BackupSummary> {
+    tauri::async_runtime::spawn_blocking(move || verify_backup(&bytes, &secret, is_recovery).map_err(err))
+        .await
+        .map_err(err)?
+}
+
+#[tauri::command]
+async fn vault_restore_backup(vault: State<'_, Arc<VaultManager>>, bytes: Vec<u8>, secret: String, is_recovery: bool) -> CmdResult<BackupSummary> {
+    let vm = vault.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<BackupSummary> {
+        let dec = open_and_verify_backup(&bytes, &secret, is_recovery).map_err(err)?;
+        let key_hex = sqlcipher_key_hex(&dec.dek);
+
+        let mut guard = vm.inner.lock().expect("vault mutex poisoned");
+        // Drop active SQLite handle before replacing files on Windows.
+        guard.store = None;
+        guard.dek = None;
+
+        std::fs::create_dir_all(&vm.data_dir).map_err(err)?;
+        if vm.db_path.exists() {
+            let bak = vm.data_dir.join("captain.sqlite3.pre-restore");
+            let _ = std::fs::copy(&vm.db_path, &bak);
+        }
+        if vm.header_path.exists() {
+            let bak = vm.data_dir.join("vault.json.pre-restore");
+            let _ = std::fs::copy(&vm.header_path, &bak);
+        }
+        for suf in ["-wal", "-shm"] {
+            let aux = vm.data_dir.join(format!("captain.sqlite3{suf}"));
+            if aux.exists() {
+                let _ = std::fs::remove_file(aux);
+            }
+        }
+        let tmp_db = vm.data_dir.join("captain.sqlite3.restore-tmp");
+        std::fs::write(&tmp_db, &dec.db_bytes).map_err(err)?;
+        std::fs::rename(&tmp_db, &vm.db_path).map_err(err)?;
+        vm.write_header(&dec.vault_header)?;
+
+        std::fs::create_dir_all(&vm.objects_dir).map_err(err)?;
+        for (name, raw) in &dec.objects {
+            let tmp_obj = vm.objects_dir.join(format!("{name}.tmp"));
+            let dst_obj = vm.objects_dir.join(name);
+            std::fs::write(&tmp_obj, raw).map_err(err)?;
+            std::fs::rename(&tmp_obj, &dst_obj).map_err(err)?;
+        }
+
+        let store = Store::open_encrypted(&vm.db_path, &key_hex).map_err(err)?;
+        guard.store = Some(store);
+        guard.dek = Some(dec.dek);
+        Ok(dec.summary)
+    })
+    .await
+    .map_err(err)?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -344,6 +457,10 @@ pub fn run() {
             vault_unlock,
             vault_lock,
             vault_change_password,
+            vault_export_backup,
+            vault_verify_backup,
+            vault_restore_backup,
+            extract_pdf_pages,
             object_put,
             object_get,
             object_delete,

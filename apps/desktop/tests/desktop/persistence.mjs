@@ -87,10 +87,11 @@ const kv = (page) => page.eval("Object.fromEntries([...document.querySelectorAll
 const VAULT_PW = "captain-desktop-passphrase-2026";
 let recoveryKey = "";
 let failed = false;
+let page, crash;
 
 try {
   console.log("Run 1: create encrypted vault and data, then crash the app");
-  let { page, crash } = await launch();
+  ({ page, crash } = await launch());
 
   await page.waitFor("document.querySelector('.vault-form input[name=password]')");
   await page.fill(".vault-form input[name=password]", VAULT_PW);
@@ -326,6 +327,18 @@ try {
   await page.waitFor("document.querySelector('.shell')", 15_000);
   step("manual lock and password unlock verified");
 
+  // Encrypted backup export & verification in real SQLCipher desktop vault (DB + encrypted objects).
+  const backupSum = await page.eval(`(async () => {
+    const sampleBytes = [37, 80, 68, 70, 45, 49, 46, 52];
+    const hashBuf = await crypto.subtle.digest('SHA-256', new Uint8Array(sampleBytes));
+    const oid = Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    await window.__TAURI_INTERNALS__.invoke('object_put', { id: oid, bytes: sampleBytes });
+    const raw = await window.__TAURI_INTERNALS__.invoke('vault_export_backup', { createdAt: '2026-12-10T00:00:00Z' });
+    return await window.__TAURI_INTERNALS__.invoke('vault_verify_backup', { bytes: raw, secret: ${JSON.stringify(VAULT_PW)}, isRecovery: false });
+  })()`);
+  assert.ok(backupSum && backupSum.dbBytes > 0 && backupSum.objectCount >= 1, `backup verified: ${JSON.stringify(backupSum)}`);
+  step(`encrypted backup verified (${backupSum.dbBytes} bytes DB, ${backupSum.objectCount} encrypted objects)`);
+
   assert.deepEqual(page.consoleProblems, [], "no console errors or warnings");
   await crash();
   console.log("\ndesktop persistence: all checks passed");
@@ -333,6 +346,13 @@ try {
   failed = true;
   console.error(`\nFAIL: ${e.message}`);
 } finally {
+  if (typeof crash === "function") {
+    try {
+      await crash();
+    } catch {
+      /* ignore if already closed */
+    }
+  }
   for (const d of [dataDir, fixtureDir]) {
     // The killed app can hold the database files for a moment; retry for up to ~10 s.
     for (let i = 0; i < 40 && existsSync(d); i++) {

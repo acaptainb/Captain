@@ -4,6 +4,7 @@ import { useServices } from "../../core/services";
 import { READER_LIMITS, type Block, buildPages, contentHash, formatFromName, pageOfBlock, pageRange, parseDocument, searchBlocks } from "./document";
 import { bytesHash } from "../../shared/hash";
 import { parseEpub } from "./epub";
+import { parsePdf } from "./pdf";
 import { type BookRecord, type Bookmark, type Highlight, bookTitle } from "./reader-store";
 import { renderRuns } from "./runs";
 import { useAppSettings } from "../../core/app-settings";
@@ -45,20 +46,20 @@ function Library({ onOpen }: { onOpen: (id: string) => void }) {
     if (!file) return;
     setError(null);
     const format = formatFromName(file.name);
-    if (!format) return setError("Only .txt, .md and .epub files can be opened so far. PDF support is planned.");
+    if (!format) return setError("Only .txt, .md, .epub and .pdf files can be opened.");
     if (file.size > READER_LIMITS.maxFileBytes) return setError(`The file is larger than ${READER_LIMITS.maxFileBytes / 1048576} MB.`);
     setBusy(true);
     try {
       const now = new Date().toISOString();
       let id: string;
       let make: () => Promise<Omit<BookRecord, "id" | "importedAt" | "lastOpenedAt">>;
-      if (format === "epub") {
+      if (format === "epub" || format === "pdf") {
         const bytes = new Uint8Array(await file.arrayBuffer());
         id = await bytesHash(bytes);
         make = async () => {
-          const book = await parseEpub(bytes);
+          const book = format === "epub" ? await parseEpub(bytes) : await parsePdf(bytes, file.name);
           const text = JSON.stringify({ blocks: book.blocks });
-          const doc = parseDocument(text, "epub");
+          const doc = parseDocument(text, format);
           return { title: (book.title ?? file.name.replace(/\.[^.]+$/, "")).slice(0, 200), author: book.author, fileName: file.name, format, sizeBytes: file.size, wordCount: doc.wordCount, blockCount: doc.blocks.length, text, original: bytes };
         };
       } else {
@@ -85,10 +86,9 @@ function Library({ onOpen }: { onOpen: (id: string) => void }) {
       <section className="panel reader-open">
         <h2>Open a document</h2>
         <p className="muted">
-          Plain text, Markdown and EPUB files you own or may use. The original file is kept unchanged; reading styles are only a display layer. EPUBs with
-          DRM are not opened.
+          Plain text, Markdown, DRM-free EPUB, and text PDF files you own or may use. Originals stay unmodified in the encrypted object store; reading styles are a display layer only.
         </p>
-        <input type="file" accept=".txt,.md,.markdown,.epub,text/plain,text/markdown,application/epub+zip" aria-label="Open document" disabled={busy} onChange={(e) => void openFile(e.target.files?.[0])} />
+        <input type="file" accept=".txt,.md,.markdown,.epub,.pdf,text/plain,text/markdown,application/epub+zip,application/pdf" aria-label="Open document" disabled={busy} onChange={(e) => void openFile(e.target.files?.[0])} />
         {error && (
           <p className="errors" role="alert">
             {error}

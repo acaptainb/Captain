@@ -2,7 +2,7 @@ import { type FormEvent, useState } from "react";
 import { COOLDOWNS_MS, UI_SCALES, useAppSettings } from "../core/app-settings";
 import { isTauri } from "../core/records";
 import { useServices } from "../core/services";
-import { AUTO_LOCK_OPTIONS, vaultChangePassword } from "../core/vault";
+import { AUTO_LOCK_OPTIONS, vaultChangePassword, vaultExportBackup, vaultRestoreBackup, vaultVerifyBackup } from "../core/vault";
 import { FONT_STACKS, type ReaderSettings, SETTING_RANGES } from "../modules/reader/settings";
 
 const cooldownLabel = (ms: number) => (ms === 0 ? "No wait" : ms < 60_000 ? `${ms / 1000} seconds` : `${ms / 60_000} minute${ms === 60_000 ? "" : "s"}`);
@@ -151,7 +151,12 @@ export function SettingsPage() {
             </select>
           </label>
         </div>
-        {isTauri() && <ChangePasswordForm />}
+        {isTauri() && (
+          <>
+            <ChangePasswordForm />
+            <BackupPanel />
+          </>
+        )}
       </section>
 
       <div className="actions">
@@ -210,11 +215,136 @@ function ChangePasswordForm() {
           {status.msg}
         </p>
       )}
-      <div className="actions">
+        <div className="actions">
         <button type="submit" disabled={busy || !recoveryKey.trim()}>
           {busy ? "Updating…" : "Update vault password"}
         </button>
       </div>
     </form>
+  );
+}
+
+function BackupPanel() {
+  const [bytes, setBytes] = useState<Uint8Array | null>(null);
+  const [fileName, setFileName] = useState("");
+  const [secret, setSecret] = useState("");
+  const [isRecovery, setIsRecovery] = useState(false);
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  const exportNow = async () => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const archive = await vaultExportBackup();
+      const copy = new Uint8Array(archive.byteLength);
+      copy.set(archive);
+      const blob = new Blob([copy], { type: "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `captain-backup-${new Date().toISOString().slice(0, 10)}.captainbackup`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatus({ ok: true, msg: `Exported verified encrypted archive (${(archive.byteLength / 1024).toFixed(1)} kB).` });
+    } catch (err) {
+      setStatus({ ok: false, msg: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verifyNow = async () => {
+    if (!bytes || !secret.trim()) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      const sum = await vaultVerifyBackup(bytes, secret, isRecovery);
+      setStatus({
+        ok: true,
+        msg: `Backup verified (created ${new Date(sum.createdAt).toLocaleString()}, DB ${(sum.dbBytes / 1024).toFixed(1)} kB, ${sum.objectCount} encrypted object(s)).`,
+      });
+    } catch (err) {
+      setStatus({ ok: false, msg: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restoreNow = async () => {
+    if (!bytes || !secret.trim() || !confirmRestore) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      const sum = await vaultRestoreBackup(bytes, secret, isRecovery);
+      setConfirmRestore(false);
+      setSecret("");
+      setStatus({
+        ok: true,
+        msg: `Restored backup (${(sum.dbBytes / 1024).toFixed(1)} kB DB, ${sum.objectCount} object(s)). Reopen views or lock/unlock to refresh all screens.`,
+      });
+    } catch (err) {
+      setStatus({ ok: false, msg: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="vault-change">
+      <h3>Encrypted backup &amp; verification</h3>
+      <p className="muted">
+        Exports an authenticated `.captainbackup` archive containing your vault header, encrypted database, and encrypted files. Verification checks the AEAD tag and all SHA-256 hashes without altering active data.
+      </p>
+      <div className="actions" style={{ marginBottom: "0.75rem" }}>
+        <button type="button" className="primary" onClick={() => void exportNow()} disabled={busy}>
+          Download encrypted backup
+        </button>
+      </div>
+      <div className="settings-grid">
+        <label>
+          Choose `.captainbackup` file to check or restore
+          <input
+            type="file"
+            accept=".captainbackup,application/octet-stream"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              setFileName(f?.name ?? "");
+              setConfirmRestore(false);
+              if (f) void f.arrayBuffer().then((ab) => setBytes(new Uint8Array(ab)));
+              else setBytes(null);
+            }}
+          />
+        </label>
+        <label>
+          {isRecovery ? "Backup recovery key" : "Backup password"}
+          <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} disabled={busy} />
+        </label>
+      </div>
+      <label className="check" style={{ marginTop: "0.5rem" }}>
+        <input type="checkbox" checked={isRecovery} onChange={(e) => setIsRecovery(e.target.checked)} />
+        Verify/restore using recovery key instead of password
+      </label>
+      {bytes && (
+        <div className="actions" style={{ marginTop: "0.5rem" }}>
+          <button type="button" onClick={() => void verifyNow()} disabled={busy || !secret.trim()}>
+            Verify backup integrity ({fileName})
+          </button>
+          <label className="check">
+            <input type="checkbox" checked={confirmRestore} onChange={(e) => setConfirmRestore(e.target.checked)} />
+            Overwrite current vault (keeps `.pre-restore` snapshot)
+          </label>
+          <button type="button" onClick={() => void restoreNow()} disabled={busy || !confirmRestore || !secret.trim()}>
+            Restore backup
+          </button>
+        </div>
+      )}
+      {status && (
+        <p className={status.ok ? "notice" : "errors"} role="status">
+          {status.msg}
+        </p>
+      )}
+    </div>
   );
 }

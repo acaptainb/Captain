@@ -282,6 +282,13 @@ impl Store {
         Ok(store)
     }
 
+    /// Flushes WAL pages into the main database file before taking an atomic backup snapshot.
+    pub fn checkpoint(&self) -> Result<(), StoreError> {
+        let conn = self.conn.lock().expect("storage mutex poisoned");
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        Ok(())
+    }
+
     fn migrate(&self) -> Result<(), StoreError> {
         let mut conn = self.conn.lock().expect("storage mutex poisoned");
         let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;

@@ -65,7 +65,8 @@ describe("parseDocument: Markdown", () => {
     expect(formatFromName("Book.TXT")).toBe("txt");
     expect(formatFromName("notes.markdown")).toBe("md");
     expect(formatFromName("book.epub")).toBe("epub");
-    expect(formatFromName("paper.pdf")).toBeNull();
+    expect(formatFromName("paper.pdf")).toBe("pdf");
+    expect(formatFromName("paper.docx")).toBeNull();
   });
 });
 

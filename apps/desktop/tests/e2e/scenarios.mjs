@@ -486,8 +486,8 @@ export const scenarios = [
       const dir = mkdtempSync(join(scratchDir(), "captain-reader-"));
       const bookPath = join(dir, "test-book.md");
       writeFileSync(bookPath, lines.join("\n\n"));
-      const pdfPath = join(dir, "paper.pdf");
-      writeFileSync(pdfPath, "%PDF-1.7");
+      const docxPath = join(dir, "paper.docx");
+      writeFileSync(docxPath, "PK docx");
       const brokenEpub = join(dir, "broken.epub");
       writeFileSync(brokenEpub, "PK not really a zip");
 
@@ -502,9 +502,9 @@ export const scenarios = [
 
       await page.clickButton("Reading Environment");
       await page.waitFor("document.querySelector('.empty-library')");
-      await page.setFile(".reader-open input[type=file]", pdfPath);
+      await page.setFile(".reader-open input[type=file]", docxPath);
       await page.waitFor("document.querySelector('.reader-open .errors')");
-      assert.match(await page.text(".reader-open .errors"), /Only \.txt, \.md and \.epub files/);
+      assert.match(await page.text(".reader-open .errors"), /Only \.txt, \.md, \.epub and \.pdf files/);
       await page.setFile(".reader-open input[type=file]", brokenEpub);
       await page.waitFor("/Not a readable EPUB/.test(document.querySelector('.reader-open .errors')?.textContent ?? '')");
       assert.ok(await page.exists(".empty-library"), "a failed import adds nothing");
@@ -1455,6 +1455,42 @@ export const scenarios = [
       await page.fill("select[aria-label='Load example']", "grover-11");
       await page.fill("select[aria-label='Readout noise']", "0.05");
       await page.waitFor("document.querySelector('.amp-table')");
+    },
+  },
+  {
+    name: "reader: PDF import with per-page TOC, encrypted-PDF rejection, and Ctrl+K search",
+    async run(page) {
+      const dir = mkdtempSync(join(scratchDir(), "captain-pdf-"));
+      const validPdf = join(dir, "sample.pdf");
+      const lockedPdf = join(dir, "locked.pdf");
+      const makePdf = (pages, extra = "") => {
+        const streams = pages
+          .map((t) => {
+            const b = `BT /F1 12 Tf 72 720 Td (${t}) Tj ET`;
+            return `<< /Length ${b.length} >>\nstream\n${b}\nendstream`;
+          })
+          .join("\n");
+        return `%PDF-1.4\n1 0 obj << /Title (PDF Research Notes) ${extra} >> endobj\n${streams}\n%%EOF\n`;
+      };
+      writeFileSync(validPdf, makePdf(["Quantum teleportation equations on page one.", "Second page notes on lattice reduction."]));
+      writeFileSync(lockedPdf, makePdf(["Locked content"], "/Encrypt 4 0 R"));
+
+      await page.clickButton("Reading Environment");
+      await page.waitFor("document.querySelector('.reader-open input[type=file]')");
+      await page.setFile(".reader-open input[type=file]", lockedPdf);
+      await page.waitFor("document.querySelector('.reader-open .errors')");
+      assert.match(await page.text(".reader-open .errors"), /encrypted/i);
+
+      await page.setFile(".reader-open input[type=file]", validPdf);
+      await page.waitFor("document.querySelector('.reader-page')", 10_000);
+      assert.match(await page.text(".reader-body"), /Quantum teleportation equations/);
+      assert.match(await page.text("select[aria-label='Contents']"), /Page 2/);
+
+      await page.key("k", "KeyK", 75, CTRL);
+      await page.waitFor("document.activeElement?.classList.contains('palette-input')");
+      await page.typeText("lattice reduction");
+      await page.waitFor("document.querySelector('.palette-item')");
+      assert.match(await page.text(".palette-item"), /PDF Research Notes/);
     },
   },
 ];

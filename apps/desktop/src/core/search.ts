@@ -147,7 +147,7 @@ export const SEARCH_SOURCES: readonly SearchSource<unknown>[] = [
     kind: "Book / document",
     text: (b) => {
       let bodyText = b.text;
-      if (b.format === "epub") {
+      if (b.format === "epub" || b.format === "pdf") {
         try {
           const parsed = JSON.parse(b.text) as { blocks?: { text: string }[] };
           bodyText = (parsed.blocks ?? []).map((blk) => blk.text).join("\n");
