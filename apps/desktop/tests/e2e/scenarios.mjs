@@ -217,6 +217,7 @@ export const scenarios = [
 
       // Diagnostics can rebuild the index from saved items.
       await page.clickButton("Diagnostics");
+      await page.waitFor("document.querySelector('h1')?.textContent === 'Diagnostics'");
       await page.clickButton("Rebuild search index");
       await page.waitFor("document.querySelector('.notice')?.textContent.startsWith('Search index rebuilt')");
       assert.match(await page.text(".notice"), /3 saved items indexed/);
@@ -309,6 +310,7 @@ export const scenarios = [
       assert.match(await page.text(".topics-line"), /Show topics/);
       await page.clickButton("Start attempt");
       await page.waitFor("document.querySelector('.attempt')");
+      assert.match(await page.text(".cp-runner summary"), /Local test runner \(opt-in\)/);
 
       // Notes survive navigating away and back (unmount save).
       await page.fill(".attempt textarea[name=notes]", "try binary search on the answer");
@@ -1275,6 +1277,7 @@ export const scenarios = [
 
       await page.fill("select[aria-label='Status']", "proved");
       await page.click(".checklist input[type=checkbox]");
+      assert.ok(await page.eval("document.body.textContent.includes('Ask local AI for structured proof critique (exploratory)')"));
       await page.saveShot("putnam-workspace");
 
       // Edit the scratchpad and leave at once: the pending autosave must still land.
@@ -1406,6 +1409,7 @@ export const scenarios = [
 
       await page.clickButton("Start attempt");
       await page.waitFor("document.querySelector('.attempt')");
+      assert.match(await page.text(".cp-runner summary"), /Local test runner \(opt-in\)/);
       for (let level = 1; level <= 5; level++) {
         await page.clickButton(`Reveal hint ${level}`);
         await page.waitFor(`document.querySelectorAll('.hint-list li').length === ${level}`);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MARK_END, MARK_START } from "../../core/search";
-import { buildCitations, buildResearchMessages } from "./research";
+import { buildCitations, buildResearchMessages, cosineSimilarity, rankCitationsHybrid } from "./research";
 
 describe("Personal Research Assistant RAG context", () => {
   it("strips search markers, caps sources, and builds grounded citation messages", () => {
@@ -32,5 +32,21 @@ describe("Personal Research Assistant RAG context", () => {
     expect(msgs[0]?.role).toBe("system");
     expect(msgs[1]?.content).toContain("[1] (Vault note) Euler tour");
     expect(msgs[1]?.content).toContain("[2] (Book / document) Algorithms");
+  });
+
+  it("re-ranks candidates with cosine similarity and falls back to FTS5 offline", () => {
+    const hits = [
+      { collection: "vault-notes", id: "n1", moduleId: "knowledge-vault", kind: "Note", title: "Weak match", snippet: "mentions term once" },
+      { collection: "vault-notes", id: "n2", moduleId: "knowledge-vault", kind: "Note", title: "Strong semantic", snippet: "directly answers question" },
+    ];
+    expect(cosineSimilarity([1, 0], [0, 1])).toBeCloseTo(0, 6);
+    expect(cosineSimilarity([1, 1], [1, 1])).toBeCloseTo(1, 6);
+
+    const offline = rankCitationsHybrid(hits, null, null, 6);
+    expect(offline.map((c) => c.id)).toEqual(["n1", "n2"]);
+
+    const hybrid = rankCitationsHybrid(hits, [1, 0], [[0, 1], [1, 0]], 6);
+    expect(hybrid[0]?.id).toBe("n2");
+    expect(hybrid[0]?.similarity).toBeCloseTo(1, 6);
   });
 });

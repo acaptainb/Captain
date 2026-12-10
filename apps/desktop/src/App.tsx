@@ -8,15 +8,15 @@ import { createServices, ServicesProvider, useServices } from "./core/services";
 import { vaultLock, vaultStatus, type VaultStatus } from "./core/vault";
 import { CommandPalette } from "./shell/CommandPalette";
 import type { Command } from "./shell/commands";
-import { Diagnostics } from "./shell/Diagnostics";
 import { ErrorBoundary } from "./shell/ErrorBoundary";
 import { Home } from "./shell/Home";
 import { ModulePage } from "./shell/ModulePage";
-import { SettingsPage } from "./shell/SettingsPage";
 import { JobsIndicator } from "./shell/JobsPanel";
 import { VaultGate } from "./shell/VaultGate";
 
 const ReviewPage = lazy(() => import("./shared/recall/ReviewPage").then((m) => ({ default: m.ReviewPage })));
+const SettingsPage = lazy(() => import("./shell/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const Diagnostics = lazy(() => import("./shell/Diagnostics").then((m) => ({ default: m.Diagnostics })));
 
 /** No router dependency until routes need parameters. */
 type Route = { kind: "home" } | { kind: "diagnostics" } | { kind: "settings" } | { kind: "review" } | { kind: "module"; id: string; focus?: FocusTarget; nonce?: number };
@@ -222,9 +222,13 @@ function Shell({ onLock }: { onLock: () => void }) {
             {active ? (
               <ModulePage module={active} focus={route.kind === "module" ? (route.focus ?? null) : null} />
             ) : route.kind === "diagnostics" ? (
-              <Diagnostics modules={registry.modules} />
+              <Suspense fallback={<p className="muted module-loading">Loading…</p>}>
+                <Diagnostics modules={registry.modules} />
+              </Suspense>
             ) : route.kind === "settings" ? (
-              <SettingsPage />
+              <Suspense fallback={<p className="muted module-loading">Loading…</p>}>
+                <SettingsPage />
+              </Suspense>
             ) : route.kind === "review" ? (
               <div className="module">
                 <header>

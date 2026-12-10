@@ -1,8 +1,9 @@
 import { type FormEvent, useEffect, useState } from "react";
 import type { AiRuntimeStatus } from "../../core/ai";
 import { toNavigateTarget, useNavigateItem } from "../../core/focus";
+import { unmarked } from "../../core/search";
 import { useServices } from "../../core/services";
-import { buildCitations, buildResearchMessages, type ResearchCitation } from "./research";
+import { buildCitations, buildResearchMessages, rankCitationsHybrid, type ResearchCitation } from "./research";
 
 export function ResearchAssistantView() {
   const { search, ai } = useServices();
@@ -12,6 +13,7 @@ export function ResearchAssistantView() {
   const [answer, setAnswer] = useState<string | null>(null);
   const [streaming, setStreaming] = useState("");
   const [modelUsed, setModelUsed] = useState<string | null>(null);
+  const [embedModel, setEmbedModel] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<AiRuntimeStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,11 +30,24 @@ export function ResearchAssistantView() {
     setError(null);
     setAnswer(null);
     setModelUsed(null);
+    setEmbedModel(null);
     setStreaming("");
     setBusy(true);
     try {
-      const hits = await search.search(q, 10);
-      const cites = buildCitations(hits, 6);
+      const hits = await search.search(q, 16);
+      let cites = buildCitations(hits, 6);
+      if (hits.length > 0 && ai.embed) {
+        try {
+          const texts = [q, ...hits.map((h) => `${unmarked(h.title)}\n${unmarked(h.snippet)}`)];
+          const emb = await ai.embed(texts);
+          if (emb && emb.vectors.length >= hits.length + 1) {
+            cites = rankCitationsHybrid(hits, emb.vectors[0]!, emb.vectors.slice(1), 6);
+            setEmbedModel(emb.model);
+          }
+        } catch {
+          // Pure FTS5 fallback remains active when embeddings are unavailable.
+        }
+      }
       setCitations(cites);
       setHasSearched(true);
 
@@ -87,7 +102,9 @@ export function ResearchAssistantView() {
 
       {hasSearched && (
         <section className="panel">
-          <h2>Retrieved sources ({citations.length})</h2>
+          <h2>
+            Retrieved sources ({citations.length}){embedModel ? <span className="muted"> · hybrid FTS5 + {embedModel}</span> : null}
+          </h2>
           {citations.length === 0 ? (
             <p className="muted">No matching library items found for that query.</p>
           ) : (

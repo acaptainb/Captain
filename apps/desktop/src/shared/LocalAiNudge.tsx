@@ -11,28 +11,34 @@ export function LocalAiNudge({
   capability,
   noSpoiler,
   buildMessages,
+  critiqueLabel,
+  buildCritiqueMessages,
 }: {
   capability: Extract<AiCapability, "programming_hinting" | "putnam_hinting">;
   noSpoiler: boolean;
   buildMessages: () => AiMessage[];
+  critiqueLabel?: string;
+  buildCritiqueMessages?: () => AiMessage[];
 }) {
   const { ai } = useServices();
   const [reply, setReply] = useState("");
+  const [replyKind, setReplyKind] = useState<"nudge" | "critique">("nudge");
   const [model, setModel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const askNudge = async () => {
+  const runPrompt = async (kind: "nudge" | "critique", messages: AiMessage[], temperature: number) => {
     setBusy(true);
     setError(null);
     setReply("");
+    setReplyKind(kind);
     setModel(null);
     try {
       const result = await ai.chat(
         {
           capability,
-          messages: buildMessages(),
-          temperature: 0.3,
+          messages,
+          temperature,
         },
         (delta) => setReply((prev) => prev + delta),
       );
@@ -48,15 +54,20 @@ export function LocalAiNudge({
   return (
     <div className="ai-nudge">
       <div className="actions">
-        <button type="button" onClick={() => void askNudge()} disabled={busy}>
-          {busy ? "Thinking locally…" : "Ask local AI for an exploratory nudge"}
+        <button type="button" onClick={() => void runPrompt("nudge", buildMessages(), 0.3)} disabled={busy}>
+          {busy && replyKind === "nudge" ? "Thinking locally…" : "Ask local AI for an exploratory nudge"}
         </button>
+        {buildCritiqueMessages && (
+          <button type="button" onClick={() => void runPrompt("critique", buildCritiqueMessages(), 0.2)} disabled={busy}>
+            {busy && replyKind === "critique" ? "Critiquing locally…" : (critiqueLabel ?? "Ask local AI for structured critique (exploratory)")}
+          </button>
+        )}
         {model && <span className="muted">Local model: {model}</span>}
       </div>
       <p className="muted">
         {noSpoiler
           ? "No-spoiler mode active: asks only Socratic questions and avoids naming topic tags or full solutions."
-          : "Socratic mode: suggests a gentle next check without dumping the complete solution."}
+          : "Socratic mode: suggests gentle checks or gap critiques without dumping complete solutions or claiming formal proof verification."}
       </p>
       {error && (
         <p className="notice" role="status">
@@ -65,7 +76,7 @@ export function LocalAiNudge({
       )}
       {reply && (
         <div className="mindscape-turn" aria-live="polite">
-          <strong>Local AI nudge</strong>
+          <strong>{replyKind === "critique" ? "Exploratory critique (unverified)" : "Local AI nudge"}</strong>
           <p>{reply}</p>
         </div>
       )}

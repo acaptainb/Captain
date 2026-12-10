@@ -257,8 +257,9 @@ try {
   assert.equal(await page.eval("document.querySelector('textarea[name=draft]').value"), "Write n = 2k so n^2 = 4k^2.");
   step("putnam: problem and proof persisted in encrypted vault");
 
-  await open(page, "Quant Research & Paper Trading", ".walk-forward");
+  await open(page, "Quant Research & Paper Trading", ".walk-forward select");
   assert.ok((await page.text(".walk-forward select")).includes("BIG"), "quant dataset restored");
+  await page.waitFor("document.querySelector('.paper-ledger tbody tr')");
   assert.ok((await page.text(".paper-trading")).includes("Desktop paper"), "paper portfolio restored");
   assert.equal((await page.texts(".paper-ledger tbody tr")).length, 1, "paper fill restored");
   await page.clickButton("Captain", "document.querySelector('.sidebar')");
@@ -338,6 +339,21 @@ try {
   })()`);
   assert.ok(backupSum && backupSum.dbBytes > 0 && backupSum.objectCount >= 1, `backup verified: ${JSON.stringify(backupSum)}`);
   step(`encrypted backup verified (${backupSum.dbBytes} bytes DB, ${backupSum.objectCount} encrypted objects)`);
+
+  const runtimes = await page.eval("window.__TAURI_INTERNALS__.invoke('cp_detect_runtimes')");
+  assert.ok(Array.isArray(runtimes) && runtimes.some((r) => r.id === "python"), "CP runtime probe returned entries");
+  const pyReady = runtimes.find((r) => r.id === "python" && r.available);
+  if (pyReady) {
+    const cpRes = await page.eval(`window.__TAURI_INTERNALS__.invoke('cp_run_tests', {
+      language: 'python',
+      code: 'a, b = map(int, input().split())\\nprint(a + b)',
+      tests: [{ input: '3 4\\n', expected: '7' }],
+      timeoutMs: 3000
+    })`);
+    assert.equal(cpRes.compileOk, true);
+    assert.equal(cpRes.passedCount, 1);
+    step(`cp runner verified (python ${cpRes.passedCount}/${cpRes.totalCount} in ${cpRes.verdicts[0]?.runtimeMs ?? 0} ms)`);
+  }
 
   assert.deepEqual(page.consoleProblems, [], "no console errors or warnings");
   await crash();

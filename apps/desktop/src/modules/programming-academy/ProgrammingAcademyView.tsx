@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusTarget } from "../../core/focus";
+import { isTauri } from "../../core/records";
 import { useServices } from "../../core/services";
 import { useAppSettings } from "../../core/app-settings";
 import type { HintPolicy } from "../../shared/hint-ladder";
@@ -26,6 +27,7 @@ import {
   topicProgress,
 } from "./practice";
 import { TOPICS, TOPIC_GROUPS, getTopic } from "./taxonomy";
+import { buildSampleTests, type CpRunSummary, type CpRuntimeInfo, detectCpRuntimes, runCpTests } from "./runner";
 
 const newId = () => crypto.randomUUID();
 const topicLabel = (id: string) => getTopic(id)?.label ?? id;
@@ -632,9 +634,11 @@ function ActiveAttempt({ problem, attempt, policy, onSave }: { problem: ProblemR
         <textarea name="notes" rows={4} value={a.notes} onChange={(e) => setA({ ...a, notes: e.target.value })} onBlur={() => void onSave(a)} />
       </label>
       <label className="block">
-        Code <span className="muted">(saved with the attempt; Captain does not run code until a sandboxed runner exists)</span>
+        Code <span className="muted">(saved with the attempt; opt-in local test runner below)</span>
         <textarea name="code" className="code" rows={8} spellCheck={false} value={a.code} onChange={(e) => setA({ ...a, code: e.target.value })} onBlur={() => void onSave(a)} />
       </label>
+
+      <CpRunnerPanel problem={problem} code={a.code} />
 
       <HintLadderPanel
         ladder={a.ladder}
@@ -661,6 +665,143 @@ function ActiveAttempt({ problem, attempt, policy, onSave }: { problem: ProblemR
         ]}
       />
     </section>
+  );
+}
+
+function CpRunnerPanel({ problem, code }: { problem: ProblemRecord; code: string }) {
+  const desktop = isTauri();
+  const [runtimes, setRuntimes] = useState<CpRuntimeInfo[]>([]);
+  const [language, setLanguage] = useState("python");
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [customInput, setCustomInput] = useState("");
+  const [customExpected, setCustomExpected] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [summary, setSummary] = useState<CpRunSummary | null>(null);
+
+  useEffect(() => {
+    if (!desktop) return;
+    void detectCpRuntimes().then((list) => {
+      setRuntimes(list);
+      const firstAvail = list.find((r) => r.available);
+      if (firstAvail) setLanguage(firstAvail.id);
+    }, () => undefined);
+  }, [desktop]);
+
+  const samples = useMemo(() => buildSampleTests(problem.examples), [problem.examples]);
+
+  const execute = async (tests: { input: string; expected: string }[]) => {
+    if (!acknowledged || busy || tests.length === 0) return;
+    setBusy(true);
+    setError(null);
+    setSummary(null);
+    try {
+      const limitMs = Math.min(10_000, Math.max(2_000, Math.round((problem.timeLimitSeconds ?? 2) * 1500)));
+      const res = await runCpTests(language, code, tests, limitMs);
+      setSummary(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <details className="cp-runner">
+      <summary>Local test runner (opt-in)</summary>
+      {!desktop ? (
+        <p className="muted">Local code execution requires the Captain desktop app.</p>
+      ) : (
+        <div className="cp-runner-body">
+          <p className="muted">
+            Executes in a fresh throwaway temp folder with scrubbed Captain environment variables, a 64 KiB output cap, and a strict wall-clock kill timeout.
+          </p>
+          <label className="check">
+            <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
+            I understand local code runs as a child process on this PC without full container isolation (run only code you wrote or trust).
+          </label>
+          <div className="actions">
+            <label>
+              Runtime{" "}
+              <select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={busy}>
+                {(runtimes.length > 0
+                  ? runtimes
+                  : [
+                      { id: "python", label: "Python 3", available: false, executable: "python", version: null },
+                      { id: "node", label: "Node.js", available: false, executable: "node", version: null },
+                    ]
+                ).map((rt) => (
+                  <option key={rt.id} value={rt.id} disabled={!rt.available}>
+                    {rt.label} {rt.available ? `(${rt.version ?? "ready"})` : "(not installed)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {samples.length > 0 && (
+              <button type="button" className="primary" disabled={!acknowledged || busy || !code.trim()} onClick={() => void execute(samples)}>
+                {busy ? "Running…" : `Run sample tests (${samples.length})`}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!acknowledged || busy || !code.trim()}
+              onClick={() => void execute([{ input: customInput, expected: customExpected }])}
+            >
+              {busy ? "Running…" : "Run custom input"}
+            </button>
+          </div>
+          <div className="cp-example-grid">
+            <label className="block">
+              Custom stdin
+              <textarea rows={3} spellCheck={false} value={customInput} onChange={(e) => setCustomInput(e.target.value)} placeholder="Sample input…" />
+            </label>
+            <label className="block">
+              Expected stdout <span className="muted">(optional)</span>
+              <textarea rows={3} spellCheck={false} value={customExpected} onChange={(e) => setCustomExpected(e.target.value)} placeholder="Leave blank for stdout-only run" />
+            </label>
+          </div>
+          {error && (
+            <p className="errors" role="alert">
+              {error}
+            </p>
+          )}
+          {summary && !summary.compileOk && (
+            <div className="errors" role="alert">
+              <strong>Compilation failed ({summary.language}):</strong>
+              <pre className="cp-sample-pre">{summary.compileError}</pre>
+            </div>
+          )}
+          {summary && summary.compileOk && (
+            <div className="cp-verdicts" aria-live="polite">
+              <p className={summary.passedCount === summary.totalCount ? "ok-line" : "notice"}>
+                {summary.passedCount} / {summary.totalCount} test case(s) passed ({summary.language})
+              </p>
+              {summary.verdicts.map((v) => (
+                <div key={v.index} className={`cp-verdict ${v.passed ? "pass" : "fail"}`}>
+                  <strong>
+                    Test {v.index}: {v.timedOut ? "Timed out" : v.passed ? "Passed" : v.exitCode !== 0 ? `Runtime error (${v.exitCode})` : "Wrong answer"}
+                  </strong>{" "}
+                  <span className="muted">({v.runtimeMs} ms)</span>
+                  <div className="cp-example-grid">
+                    <div>
+                      <span className="muted">Actual stdout</span>
+                      <pre className="cp-sample-pre">{v.actual || "(empty)"}</pre>
+                    </div>
+                    {v.expected !== "" && (
+                      <div>
+                        <span className="muted">Expected stdout</span>
+                        <pre className="cp-sample-pre">{v.expected}</pre>
+                      </div>
+                    )}
+                  </div>
+                  {v.stderr && <pre className="cp-sample-pre errors">{v.stderr}</pre>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </details>
   );
 }
 

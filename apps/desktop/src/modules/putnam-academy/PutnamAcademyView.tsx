@@ -496,6 +496,19 @@ function ProblemWorkspaceView({ problem, policy, onBack }: { problem: PutnamProb
               content: `Putnam ${problemLabel(problem)}\nStatement:\n${problem.statement?.slice(0, 1500) || "(not entered)"}\nMy proof draft:\n${ws.draft.slice(0, 1500) || "(empty)"}\nHints already revealed: ${ws.ladder.revealed.length}/4`,
             },
           ]}
+          critiqueLabel="Ask local AI for structured proof critique (exploratory)"
+          buildCritiqueMessages={() => [
+            {
+              role: "system",
+              content:
+                "You critique a mathematics proof draft offline. Respond with 3 concise bullet checks: (1) Hidden assumptions / edge cases (e.g. n=0,1, equality), (2) Logical transitions needing justification, (3) One sanity check. NEVER solve the problem or declare the proof verified/correct." +
+                (policy.noSpoiler ? " CRITICAL: Do NOT name theorems or reveal techniques missing from the draft." : ""),
+            },
+            {
+              role: "user",
+              content: `Putnam ${problemLabel(problem)}\nStatement:\n${problem.statement?.slice(0, 1500) || "(not entered)"}\nDraft to critique:\n${ws.draft.slice(0, 2500) || "(draft is currently empty — state what edge cases a proof will need to cover first)"}`,
+            },
+          ]}
         />
       </section>
     </div>

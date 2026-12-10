@@ -65,10 +65,16 @@ export interface AiChatResponse {
   done: boolean;
 }
 
+export interface AiEmbedResponse {
+  model: string;
+  vectors: number[][];
+}
+
 export interface AiService {
   status(): Promise<AiRuntimeStatus>;
   chat(request: AiChatRequest, onDelta?: (chunk: string) => void): Promise<AiChatResponse>;
   cancel(requestId: string): Promise<void>;
+  embed?(texts: string[], preferredModel?: string | null): Promise<AiEmbedResponse | null>;
 }
 
 const SMALL_CAPS = new Set<AiCapability>(["fast_classification", "metadata_tagging"]);
@@ -106,6 +112,17 @@ export function selectModel(capability: AiCapability, models: readonly LocalMode
   return { model: general.name, reason: `Installed local model for ${capability}` };
 }
 
+export function selectEmbedModel(models: readonly LocalModelInfo[], preferred?: string | null): string | null {
+  if (models.length === 0) return null;
+  if (preferred) {
+    const exact = models.find((m) => m.name === preferred);
+    if (exact) return exact.name;
+  }
+  const embedder = models.find((m) => /embed|bge|minilm|e5|nomic/i.test(m.name));
+  if (embedder) return embedder.name;
+  return [...models].sort((a, b) => a.sizeBytes - b.sizeBytes)[0]!.name;
+}
+
 /** Browser mode: local runtime is only reachable from the desktop app (strict CSP). */
 export class UnavailableAiService implements AiService {
   async status(): Promise<AiRuntimeStatus> {
@@ -122,6 +139,9 @@ export class UnavailableAiService implements AiService {
     throw new Error("Local AI requires the Captain desktop app with Ollama running locally.");
   }
   async cancel(): Promise<void> {}
+  async embed(): Promise<AiEmbedResponse | null> {
+    return null;
+  }
 }
 
 /** Desktop mode: routes requests through the Rust core to loopback Ollama. */
@@ -163,5 +183,15 @@ export class OllamaTauriAiService implements AiService {
 
   async cancel(requestId: string): Promise<void> {
     await this.invoke("ai_cancel", { requestId });
+  }
+
+  async embed(texts: string[], preferredModel?: string | null): Promise<AiEmbedResponse | null> {
+    if (texts.length === 0) return null;
+    const st = await this.status();
+    if (!st.available || st.models.length === 0) return null;
+    const model = selectEmbedModel(st.models, preferredModel);
+    if (!model) return null;
+    const vectors = await this.invoke<number[][]>("ai_embed", { model, inputs: texts });
+    return { model, vectors };
   }
 }

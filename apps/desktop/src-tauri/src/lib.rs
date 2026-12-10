@@ -3,10 +3,12 @@
 //! no shell, filesystem, or outbound internet capabilities (doc 06 §5, D-003).
 
 mod ai;
+mod cp_runner;
 mod storage;
 mod vault;
 
 use ai::{AiManager, AiMessage, AiRuntimeStatus, DEFAULT_OLLAMA_ADDR};
+use cp_runner::{detect_cp_runtimes, run_cp_tests, CpRunSummary, CpRuntimeInfo, CpTestCaseIn};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -302,6 +304,28 @@ fn ai_cancel(ai_mgr: State<'_, Arc<AiManager>>, request_id: String) {
     ai_mgr.cancel(&request_id);
 }
 
+#[tauri::command]
+async fn ai_embed(model: String, inputs: Vec<String>) -> CmdResult<Vec<Vec<f32>>> {
+    tauri::async_runtime::spawn_blocking(move || ai::embed_ollama(DEFAULT_OLLAMA_ADDR, &model, &inputs))
+        .await
+        .map_err(err)?
+}
+
+#[tauri::command]
+async fn cp_detect_runtimes() -> Vec<CpRuntimeInfo> {
+    tauri::async_runtime::spawn_blocking(detect_cp_runtimes)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn cp_run_tests(language: String, code: String, tests: Vec<CpTestCaseIn>, timeout_ms: Option<u64>) -> CmdResult<CpRunSummary> {
+    let limit = timeout_ms.unwrap_or(5_000);
+    tauri::async_runtime::spawn_blocking(move || run_cp_tests(&language, &code, &tests, limit))
+        .await
+        .map_err(err)?
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PdfExtractOut {
@@ -476,6 +500,9 @@ pub fn run() {
             ai_status,
             ai_chat,
             ai_cancel,
+            ai_embed,
+            cp_detect_runtimes,
+            cp_run_tests,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Captain");

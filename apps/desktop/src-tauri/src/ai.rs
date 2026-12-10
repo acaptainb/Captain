@@ -348,6 +348,49 @@ pub fn chat_ollama(
     Ok(full)
 }
 
+#[derive(Deserialize)]
+struct EmbedResp {
+    #[serde(default)]
+    embeddings: Vec<Vec<f32>>,
+}
+
+/// Computes dense vector embeddings strictly over loopback (`POST /api/embed`).
+pub fn embed_ollama(addr: &str, model: &str, inputs: &[String]) -> Result<Vec<Vec<f32>>, String> {
+    if inputs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut stream = connect_loopback(addr, Duration::from_secs(5))?;
+    let bounded: Vec<String> = inputs.iter().take(32).map(|s| s.chars().take(4000).collect()).collect();
+    let payload = serde_json::to_string(&serde_json::json!({
+        "model": model,
+        "input": bounded,
+    }))
+    .map_err(|e| e.to_string())?;
+    let req = format!(
+        "POST /api/embed HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        payload.len()
+    );
+    stream.write_all(req.as_bytes()).map_err(|e| format!("write failed: {e}"))?;
+    let mut reader = BufReader::new(stream);
+    let head = read_headers(&mut reader)?;
+    let body = if head.chunked {
+        let mut collected = String::new();
+        read_chunked_body(&mut reader, |line| {
+            collected.push_str(line);
+            collected.push('\n');
+            Ok(())
+        })?;
+        collected
+    } else {
+        read_plain_body(&mut reader, head.content_length)?
+    };
+    if head.status >= 400 {
+        return Err(format!("Ollama returned HTTP {}: {}", head.status, body.trim()));
+    }
+    let parsed: EmbedResp = serde_json::from_str(&body).map_err(|e| format!("invalid embed JSON: {e}"))?;
+    Ok(parsed.embeddings)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,7 +406,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         let server = std::thread::spawn(move || {
-            for _ in 0..3 {
+            for _ in 0..4 {
                 let (mut sock, _) = listener.accept().unwrap();
                 let mut buf = [0u8; 2048];
                 let n = sock.read(&mut buf).unwrap();
@@ -373,6 +416,9 @@ mod tests {
                     write!(sock, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
                 } else if req.starts_with("GET /api/tags") {
                     let body = r#"{"models":[{"name":"llama3.2:3b","size":2000000000,"details":{"family":"llama","parameter_size":"3B","quantization_level":"Q4_K_M"}}]}"#;
+                    write!(sock, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+                } else if req.starts_with("POST /api/embed") {
+                    let body = r#"{"embeddings":[[1.0,0.0],[0.0,1.0]]}"#;
                     write!(sock, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
                 } else if req.starts_with("POST /api/chat") {
                     let c1 = "{\"message\":{\"role\":\"assistant\",\"content\":\"Hello \"},\"done\":false}\n";
@@ -407,6 +453,9 @@ mod tests {
         .unwrap();
         assert_eq!(reply, "Hello world");
         assert_eq!(chunks, vec!["Hello ", "world"]);
+
+        let vecs = embed_ollama(&addr, "llama3.2:3b", &["alpha".into(), "beta".into()]).unwrap();
+        assert_eq!(vecs, vec![vec![1.0, 0.0], vec![0.0, 1.0]]);
         server.join().unwrap();
     }
 }
