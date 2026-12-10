@@ -239,7 +239,7 @@ export function parseAngle(raw: string): number | null {
   return Number.isFinite(v) ? v : null;
 }
 
-export const PRESETS: { id: string; name: string; circuit: Circuit }[] = [
+export const PRESETS: { id: string; name: string; circuit: Circuit; note?: string }[] = [
   { id: "superposition", name: "Equal superposition (H on every qubit)", circuit: { qubits: 2, ops: [{ gate: "H", target: 0 }, { gate: "H", target: 1 }] } },
   { id: "bell", name: "Bell state (|00⟩ + |11⟩)/√2", circuit: { qubits: 2, ops: [{ gate: "H", target: 0 }, { gate: "CX", control: 0, target: 1 }] } },
   {
@@ -249,7 +249,70 @@ export const PRESETS: { id: string; name: string; circuit: Circuit }[] = [
   },
   { id: "minus", name: "|−⟩ state (X then H)", circuit: { qubits: 1, ops: [{ gate: "X", target: 0 }, { gate: "H", target: 0 }] } },
   { id: "phase", name: "Phase only: H S on |0⟩ (|+i⟩)", circuit: { qubits: 1, ops: [{ gate: "H", target: 0 }, { gate: "S", target: 0 }] } },
+  {
+    id: "deutsch-jozsa",
+    name: "Deutsch–Jozsa balanced oracle (2 qubits)",
+    note: "Hadamard-transforms both qubits (target q1 prepared in |−⟩), applies balanced oracle CX(q0→q1), then H on q0 measures |1⟩ cleanly vs |0⟩ for constant functions.",
+    circuit: {
+      qubits: 2,
+      ops: [
+        { gate: "X", target: 1 },
+        { gate: "H", target: 0 },
+        { gate: "H", target: 1 },
+        { gate: "CX", control: 0, target: 1 },
+        { gate: "H", target: 0 },
+      ],
+    },
+  },
+  {
+    id: "grover-11",
+    name: "Grover's search for |11⟩ (1 iteration)",
+    note: "Uniform superposition (H, H) -> CZ phase oracle marks |11⟩ with −1 -> diffuser (H, H, X, X, CZ, X, X, H, H) amplifies |11⟩ to 100% probability in 1 step.",
+    circuit: {
+      qubits: 2,
+      ops: [
+        { gate: "H", target: 0 },
+        { gate: "H", target: 1 },
+        { gate: "CZ", control: 0, target: 1 },
+        { gate: "H", target: 0 },
+        { gate: "H", target: 1 },
+        { gate: "X", target: 0 },
+        { gate: "X", target: 1 },
+        { gate: "CZ", control: 0, target: 1 },
+        { gate: "X", target: 0 },
+        { gate: "X", target: 1 },
+        { gate: "H", target: 0 },
+        { gate: "H", target: 1 },
+      ],
+    },
+  },
+  {
+    id: "teleport-setup",
+    name: "Quantum teleportation circuit (q0 |+i⟩ → q2)",
+    note: "Prepares |+i⟩ on q0 and Bell pair on (q1, q2), then applies Bell-basis decoding (CX q0→q1, H q0) and coherent corrections (CX q1→q2, CZ q0→q2) yielding |+i⟩ on q2.",
+    circuit: {
+      qubits: 3,
+      ops: [
+        { gate: "H", target: 0 },
+        { gate: "S", target: 0 },
+        { gate: "H", target: 1 },
+        { gate: "CX", control: 1, target: 2 },
+        { gate: "CX", control: 0, target: 1 },
+        { gate: "H", target: 0 },
+        { gate: "CX", control: 1, target: 2 },
+        { gate: "CZ", control: 0, target: 2 },
+      ],
+    },
+  },
 ];
+
+/** Applies symmetric readout depolarizing noise: p' = (1 - noise)*p + noise * (1 / 2^n). */
+export function applyDepolarizingNoise(probs: readonly number[], noiseRate: number): number[] {
+  const r = Math.min(1, Math.max(0, noiseRate));
+  if (r === 0 || probs.length === 0) return [...probs];
+  const uniform = 1 / probs.length;
+  return probs.map((p) => (1 - r) * p + r * uniform);
+}
 
 /** Changes the register size, dropping ops that touch removed qubits. */
 export function resizeCircuit(c: Circuit, qubits: number): Circuit {

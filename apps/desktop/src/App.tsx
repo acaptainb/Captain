@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type FocusTarget, NavigateProvider } from "./core/focus";
 import type { SearchResult } from "./core/search";
 import { registry } from "./modules";
@@ -16,8 +16,10 @@ import { SettingsPage } from "./shell/SettingsPage";
 import { JobsIndicator } from "./shell/JobsPanel";
 import { VaultGate } from "./shell/VaultGate";
 
+const ReviewPage = lazy(() => import("./shared/recall/ReviewPage").then((m) => ({ default: m.ReviewPage })));
+
 /** No router dependency until routes need parameters. */
-type Route = { kind: "home" } | { kind: "diagnostics" } | { kind: "settings" } | { kind: "module"; id: string; focus?: FocusTarget; nonce?: number };
+type Route = { kind: "home" } | { kind: "diagnostics" } | { kind: "settings" } | { kind: "review" } | { kind: "module"; id: string; focus?: FocusTarget; nonce?: number };
 
 /** Opening a search result remounts the module even if it is already open. */
 const routeKey = (r: Route) => (r.kind === "module" ? `module:${r.id}${r.focus ? `:${r.nonce}` : ""}` : r.kind);
@@ -122,6 +124,7 @@ function Shell({ onLock }: { onLock: () => void }) {
         keywords: KEYWORDS[m.id],
         run: () => open(m.id),
       })),
+      { id: "review", title: "Review due cards (Recall)", keywords: ["recall", "flashcards", "spaced repetition", "fsrs"], run: () => setRoute({ kind: "review" }) },
       { id: "settings", title: "Open Settings", hint: "Ctrl ,", keywords: ["preferences", "options", "accessibility", "zoom", "size"], run: () => setRoute({ kind: "settings" }) },
       { id: "diagnostics", title: "Show Diagnostics", keywords: ["about", "version", "status"], run: () => setRoute({ kind: "diagnostics" }) },
       ...(isTauri() ? [{ id: "lock-vault", title: "Lock vault", hint: "Ctrl L", keywords: ["security", "password", "lock"], run: onLock }] : []),
@@ -184,6 +187,9 @@ function Shell({ onLock }: { onLock: () => void }) {
             Search <kbd>Ctrl K</kbd>
           </button>
           <JobsIndicator onClick={() => setRoute({ kind: "home" })} />
+          <button className={`review-link ${route.kind === "review" ? "active" : ""}`} onClick={() => setRoute({ kind: "review" })}>
+            Recall review
+          </button>
           <ul>
             {registry.modules.map((m) => (
               <li key={m.id}>
@@ -219,8 +225,18 @@ function Shell({ onLock }: { onLock: () => void }) {
               <Diagnostics modules={registry.modules} />
             ) : route.kind === "settings" ? (
               <SettingsPage />
+            ) : route.kind === "review" ? (
+              <div className="module">
+                <header>
+                  <h1>Recall review</h1>
+                  <p className="muted">One spaced-repetition queue for every environment, scheduled by FSRS. Keys: Space shows the answer, 1–4 grade it.</p>
+                </header>
+                <Suspense fallback={<p className="muted module-loading">Loading…</p>}>
+                  <ReviewPage moduleTitle={(id) => registry.get(id)?.title ?? id} onDone={() => setRoute({ kind: "home" })} />
+                </Suspense>
+              </div>
             ) : (
-              <Home modules={registry.modules} onOpen={open} />
+              <Home modules={registry.modules} onOpen={open} onReview={() => setRoute({ kind: "review" })} />
             )}
           </ErrorBoundary>
           </NavigateProvider>

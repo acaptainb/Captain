@@ -262,3 +262,73 @@ export function checkNumber(q: { answer: number; tolerance: number }, given: num
   if (!Number.isFinite(given)) return false;
   return Math.abs(given - q.answer) <= Math.max(Math.abs(q.answer) * q.tolerance, 1e-9);
 }
+
+export interface AcSweepResult {
+  frequencies: number[];
+  gainVc: number[];
+  gainVr: number[];
+  phaseVcDeg: number[];
+  f0: number;
+  bandwidthHz: number;
+  peakVc: number;
+}
+
+/**
+ * Analytic AC sinusoidal steady-state sweep for series RLC across 0.1*f0..10*f0 (121 log points).
+ * H_C(jw) = 1 / ((1 - (w/w0)^2) + j * wRC),  H_R(jw) = (jwRC) / ((1 - (w/w0)^2) + j * wRC).
+ */
+export function frequencyResponse(p: RlcParams, points = 121): AcSweepResult {
+  const c = characteristics(p);
+  const fMin = c.f0 * 0.1;
+  const fMax = c.f0 * 10;
+  const frequencies: number[] = [];
+  const gainVc: number[] = [];
+  const gainVr: number[] = [];
+  const phaseVcDeg: number[] = [];
+  let peakVc = 0;
+
+  for (let k = 0; k < points; k++) {
+    const t = k / Math.max(1, points - 1);
+    const f = fMin * Math.pow(fMax / fMin, t);
+    const w = 2 * Math.PI * f;
+    const real = 1 - Math.pow(w / c.omega0, 2);
+    const imag = w * p.R * p.C;
+    const denom = Math.hypot(real, imag);
+    const vc = denom > 0 ? 1 / denom : 0;
+    const vr = denom > 0 ? imag / denom : 0;
+    const phi = (-Math.atan2(imag, real) * 180) / Math.PI;
+    frequencies.push(f);
+    gainVc.push(vc);
+    gainVr.push(vr);
+    phaseVcDeg.push(phi);
+    if (vc > peakVc) peakVc = vc;
+  }
+  const bandwidthHz = Number.isFinite(c.Q) && c.Q > 0 ? c.f0 / c.Q : 0;
+  return { frequencies, gainVc, gainVr, phaseVcDeg, f0: c.f0, bandwidthHz, peakVc };
+}
+
+/** Superposition y(x) = a1 sin(2*pi*k1*x) + a2 sin(2*pi*k2*x + phaseRad) on x in [0, 4]. */
+export function waveSuperposition(
+  a1: number,
+  k1: number,
+  a2: number,
+  k2: number,
+  phaseDeg: number,
+  points = 201,
+): { x: number[]; y1: number[]; y2: number[]; sum: number[] } {
+  const phaseRad = (phaseDeg * Math.PI) / 180;
+  const x: number[] = [];
+  const y1: number[] = [];
+  const y2: number[] = [];
+  const sum: number[] = [];
+  for (let i = 0; i < points; i++) {
+    const xi = (4 * i) / Math.max(1, points - 1);
+    const v1 = a1 * Math.sin(2 * Math.PI * k1 * xi);
+    const v2 = a2 * Math.sin(2 * Math.PI * k2 * xi + phaseRad);
+    x.push(xi);
+    y1.push(v1);
+    y2.push(v2);
+    sum.push(v1 + v2);
+  }
+  return { x, y1, y2, sum };
+}

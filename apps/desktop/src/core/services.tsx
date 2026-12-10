@@ -10,6 +10,8 @@ import { type CognitiveStore, MemoryCognitiveStore } from "../modules/cognitive-
 import { isTauri } from "./records";
 import { type ChessStore, MemoryChessStore } from "../modules/chess-strategy/chess-store";
 import { MemoryVaultNotesStore, type VaultNotesStore } from "../modules/knowledge-vault/vault-store";
+import { MemoryMissionStore, type MissionStore, SqliteMissionStore } from "../shared/mission/mission-store";
+import { MemoryRecallStore, type RecallStore, SqliteRecallStore } from "../shared/recall/recall-store";
 import { SqliteChessStore, SqliteCognitiveStore, SqliteDrillHistoryStore, SqlitePhysicsStore, SqlitePracticeStore, SqlitePutnamStore, SqliteQuantStore, SqliteQuantumStore, SqliteReaderStore, SqliteVaultNotesStore } from "./sqlite-stores";
 import { MEMORY_BACKEND, SQLITE_BACKEND, type StorageBackendInfo } from "./storage";
 import { MemorySettingsStore, type SettingsStore, SqliteSettingsStore } from "./app-settings";
@@ -39,6 +41,8 @@ export interface CaptainServices {
   cognitive: CognitiveStore;
   vaultNotes: VaultNotesStore;
   chess: ChessStore;
+  recall: RecallStore;
+  mission: MissionStore;
   settings: SettingsStore;
   jobs: JobManager;
   /** Library-wide search over saved, non-sensitive items (D-048). */
@@ -86,6 +90,8 @@ export function createBrowserServices(): CaptainServices {
     cognitive: new MemoryCognitiveStore(),
     vaultNotes,
     chess,
+    recall: new MemoryRecallStore(),
+    mission: new MemoryMissionStore(),
     settings: new MemorySettingsStore(),
     jobs: new JobManager(new MemoryJobStore(), browserWorkerFactory),
     search: new MemorySearchService({
@@ -121,6 +127,8 @@ export function createDesktopServices(): CaptainServices {
     cognitive: new SqliteCognitiveStore(),
     vaultNotes: new SqliteVaultNotesStore(),
     chess: new SqliteChessStore(),
+    recall: new SqliteRecallStore(),
+    mission: new SqliteMissionStore(),
     settings: new SqliteSettingsStore(),
     jobs: new JobManager(new SqliteJobStore(), browserWorkerFactory),
     search: new SqliteSearchService(tauriInvoke as Invoke),

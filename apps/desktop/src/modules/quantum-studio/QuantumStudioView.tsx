@@ -5,6 +5,7 @@ import { BarChart } from "../../shared/BarChart";
 import { newSeed } from "../../shared/random";
 import type { Experiment } from "./quantum-store";
 import {
+  applyDepolarizingNoise,
   type BlochVector,
   type Circuit,
   type Complex,
@@ -65,11 +66,15 @@ function fmtAmp(a: Complex): string {
 }
 const pct = (p: number) => `${(Math.abs(p) < 5e-13 ? 0 : p * 100).toFixed(1)}%`;
 
+const makeCircuitKey = (circuit: Circuit, noise: number) => JSON.stringify({ circuit, noise });
+
 export function QuantumStudioView() {
   const { quantum } = useServices();
   const [circuit, setCircuit] = useState<Circuit>(PRESETS[1]!.circuit);
   const [step, setStep] = useState<number | null>(null); // null = follow the last step
   const [shots, setShots] = useState("1000");
+  const [noise, setNoise] = useState(0);
+  const [presetNote, setPresetNote] = useState<string | null>(null);
   const [measured, setMeasured] = useState<{ seed: number; shots: number; step: number; counts: number[]; circuitKey: string } | null>(null);
   const [name, setName] = useState("");
   const [saved, setSaved] = useState<Experiment[]>([]);
@@ -81,10 +86,12 @@ export function QuantumStudioView() {
   }, [refresh]);
 
   const loadExperiment = (e: Experiment) => {
-    update(structuredClone(e.circuit));
+    const cloned = structuredClone(e.circuit);
+    setNoise(0);
+    update(cloned);
     setShots(String(e.shots));
     setName(e.name);
-    setMeasured(e.seed === null ? null : { seed: e.seed, shots: e.shots, step: e.circuit.ops.length, counts: sample(probabilities(evolve(e.circuit).at(-1)!), e.shots, e.seed), circuitKey: JSON.stringify(e.circuit) });
+    setMeasured(e.seed === null ? null : { seed: e.seed, shots: e.shots, step: cloned.ops.length, counts: sample(probabilities(evolve(cloned).at(-1)!), e.shots, e.seed), circuitKey: makeCircuitKey(cloned, 0) });
   };
 
   // Opened from search: load that experiment once the saved list arrives.
@@ -101,14 +108,15 @@ export function QuantumStudioView() {
   const states = useMemo(() => evolve(circuit), [circuit]);
   const current = step === null ? states.length - 1 : Math.min(step, states.length - 1);
   const state = states[current]!;
-  const probs = probabilities(state);
+  const probs = applyDepolarizingNoise(probabilities(state), noise);
   const n = circuit.qubits;
   const labels = probs.map((_, i) => `|${basisLabel(i, n)}⟩`);
-  const circuitKey = JSON.stringify(circuit);
+  const circuitKey = makeCircuitKey(circuit, noise);
   const measuredHere = measured && measured.circuitKey === circuitKey && measured.step === current ? measured : null;
 
-  const update = (c: Circuit) => {
+  const update = (c: Circuit, note: string | null = null) => {
     setCircuit(c);
+    setPresetNote(note);
     setStep(null);
     setMessage(null);
   };
@@ -145,7 +153,7 @@ export function QuantumStudioView() {
             value=""
             onChange={(e) => {
               const p = PRESETS.find((x) => x.id === e.target.value);
-              if (p) update(structuredClone(p.circuit));
+              if (p) update(structuredClone(p.circuit), p.note ?? null);
             }}
           >
             <option value="">Load an example…</option>
@@ -166,8 +174,17 @@ export function QuantumStudioView() {
             ))}
           </select>
         </label>
+        <label>
+          Readout noise{" "}
+          <select aria-label="Readout noise" value={noise} onChange={(e) => setNoise(Number(e.target.value))}>
+            <option value={0}>0% (ideal)</option>
+            <option value={0.05}>5% depolarizing</option>
+            <option value={0.15}>15% depolarizing</option>
+          </select>
+        </label>
         <button onClick={() => update({ qubits: n, ops: [] })}>Clear circuit</button>
         <span className="muted order-note">Basis states are written |q0 q1 …⟩ with q0 on the left.</span>
+        {presetNote && <p className="muted" style={{ flexBasis: "100%", margin: "0.25rem 0 0" }}>{presetNote}</p>}
       </section>
 
       <GatePalette qubits={n} onAdd={(op) => update({ ...circuit, ops: [...circuit.ops, op] })} />

@@ -1413,4 +1413,48 @@ export const scenarios = [
       assert.match((await page.texts(".hint-list .provenance"))[4], /Editorial|open-r1\/codeforces/);
     },
   },
+  {
+    name: "sprint A: mission control, daily mix, math quant/bits drills to Recall review, physics AC/waves, quantum Grover",
+    async run(page) {
+      await page.waitFor("document.querySelector('.mission')");
+      await page.clickButton("+ Add task");
+      await page.waitFor("document.querySelector('.add-task')");
+      await page.fill(".add-task input", "Practice Quant EV");
+      await page.clickButton("Add", "document.querySelector('.add-task')");
+      await page.waitFor("document.querySelector('.next-title')?.textContent.includes('Practice Quant EV')");
+      assert.ok(await page.exists(".daily-mix"));
+
+      await page.clickButton("Math & Quant Reasoning Gym");
+      await page.waitFor("document.querySelector('button[role=tab]')");
+      await page.clickButton("Hex & bitwise");
+      await page.waitFor("document.querySelector('.bits-drill, h2')");
+      await page.clickButton("Probability & quant");
+      await page.waitFor("document.querySelector('.quant-drill')");
+      await page.fill("select[aria-label='Quant drill count']", "5");
+      await page.clickButton("Start quant round");
+      await page.waitFor("document.querySelector('input[aria-label=\"Quant answer\"]')");
+      for (let i = 0; i < 5; i++) {
+        await page.fill("input[aria-label='Quant answer']", "-99999");
+        await page.clickButton("Submit");
+      }
+      await page.waitFor("document.querySelector('.quant-drill .ok-line')", 5000);
+
+      await page.clickButton("Recall review");
+      await page.waitFor("document.querySelector('.review')");
+      assert.match(await page.text(".workspace"), /Show answer/);
+
+      await page.clickButton("Physics & Engineering Laboratory");
+      await page.waitFor("document.querySelector('button[role=tab]')");
+      await page.clickButton("AC frequency response");
+      await page.waitFor("document.querySelector('.chart svg')");
+      await page.clickButton("Waves & superposition");
+      await page.waitFor("document.querySelector('.chart svg')");
+
+      await page.clickButton("Quantum Computing Studio");
+      await page.waitFor("document.querySelector('select[aria-label=\"Load example\"]')");
+      await page.fill("select[aria-label='Load example']", "grover-11");
+      await page.fill("select[aria-label='Readout noise']", "0.05");
+      await page.waitFor("document.querySelector('.amp-table')");
+    },
+  },
 ];

@@ -1,0 +1,66 @@
+/* Styles for the feature branch (Mission Control, Recall, new environments).
+   Kept in its own file so merging with styles.css stays trivial. Uses the
+   design tokens from styles.css. */
+
+/* Home layout */
+.home-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 1rem; align-items: start; }
+.home-side { display: flex; flex-direction: column; }
+@media (max-width: 1100px) { .home-grid { grid-template-columns: 1fr; } }
+
+/* Generic tabs */
+.tabs { display: flex; gap: 0.25rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 0.5em 0.9em; color: var(--text-muted); }
+.tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+.link-button { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: 0.9em; }
+.link-button:disabled { color: var(--text-muted); text-decoration: none; cursor: default; }
+
+/* Mission Control */
+.mission-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.mission-head h2 { margin: 0; }
+.next-action { display: flex; flex-direction: column; gap: 0.4rem; border: 1px solid var(--accent); border-radius: var(--radius); padding: 1rem; margin: 1rem 0; }
+.next-title { font-size: 1.35rem; }
+.soft-streak { display: flex; align-items: center; gap: 0.6rem; font-size: 0.85em; }
+.soft-streak .dots { display: inline-flex; gap: 4px; }
+.soft-streak .dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--border); background: transparent; }
+.soft-streak .dot.on { background: var(--ok); border-color: var(--ok); }
+.task-list, .ifthen details { margin-top: 1rem; }
+.task-list ul, .plan-list { padding-left: 1.25em; }
+.estimate-box { margin-top: 1rem; }
+.add-task { margin: 0.75rem 0; }
+.add-task textarea { width: 100%; }
+.plan-form { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; margin-top: 0.5rem; }
+.plan-form label:not(.check) { display: flex; flex-direction: column; gap: 0.25em; }
+.weekday-picks { display: inline-flex; gap: 0.5rem; flex-wrap: wrap; }
+.ifthen-prompt { display: flex; justify-content: space-between; align-items: center; gap: 1rem; border-left: 3px solid var(--warn); padding: 0.5rem 0.75rem; margin-top: 1rem; background: var(--bg); }
+
+/* Focus timer: a bar that shrinks; colours change by band, never red for "over". */
+.focus-timer { border-color: var(--accent); }
+.focus-head { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; flex-wrap: wrap; }
+.countdown-bar { height: 18px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); overflow: hidden; }
+.countdown-fill { height: 100%; background: var(--accent); transition: width 0.25s linear; }
+.countdown-bar.band-half .countdown-fill { background: #3ecf8e; }
+.countdown-bar.band-low .countdown-fill { background: var(--warn); }
+.countdown-bar.band-over { border-color: var(--warn); }
+.countdown-label { font-family: var(--mono); font-size: 2.2rem; text-align: center; margin: 0.5rem 0 1rem; }
+.focus-offer { border-left: 3px solid var(--ok); padding-left: 0.75rem; }
+
+/* Recall */
+.recall-widget .stat-value { font-size: 1.6rem; }
+.review-meta { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.85em; margin-bottom: 1rem; }
+.review-front { font-size: 1.6rem; text-align: center; padding: 1.5rem 0.5rem; font-family: var(--mono); white-space: pre-wrap; }
+.review-back { font-size: 1.35rem; text-align: center; padding: 1rem 0.5rem; border-top: 1px dashed var(--border); white-space: pre-wrap; }
+.review-note { text-align: center; }
+.grade-buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-top: 1rem; }
+.grade-again { border-color: var(--danger); }
+.grade-good { border-color: var(--ok); }
+.review-link { margin: 0.25rem 0 0.5rem; text-align: left; }
+.review-link.active { color: var(--accent); }
+
+/* Daily Mix */
+.mix-blocks { padding-left: 1.25em; }
+.mix-blocks li { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin: 0.35rem 0; }
+.mix-blocks li.done label { text-decoration: line-through; color: var(--text-muted); }
+
+/* Bits drill */
+.bits-problem { font-size: 2.4rem; }
+.bits-input { width: 14ch; }

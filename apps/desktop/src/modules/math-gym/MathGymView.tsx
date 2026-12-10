@@ -21,6 +21,9 @@ import {
 } from "./engine";
 import { useAppSettings } from "../../core/app-settings";
 import { useServices } from "../../core/services";
+import { createRecallItem } from "../../shared/recall/recall";
+import { BitsDrill } from "./BitsDrill";
+import { QuantDrill } from "./QuantDrill";
 
 /** wallStart is captured separately: RoundState holds only monotonic time. */
 type Phase =
@@ -34,7 +37,28 @@ function fmtMs(ms: number | null): string {
   return ms === null ? "—" : `${(ms / 1000).toFixed(2)} s`;
 }
 
+/** Math Gym tabs: arithmetic (Zetamac), hex/bitwise, and probability/quant. */
 export function MathGymView() {
+  const [tab, setTab] = useState<"arithmetic" | "bits" | "quant">("arithmetic");
+  return (
+    <>
+      <div className="tabs" role="tablist" aria-label="Drill type">
+        <button role="tab" aria-selected={tab === "arithmetic"} className={tab === "arithmetic" ? "active" : ""} onClick={() => setTab("arithmetic")}>
+          Arithmetic
+        </button>
+        <button role="tab" aria-selected={tab === "bits"} className={tab === "bits" ? "active" : ""} onClick={() => setTab("bits")}>
+          Hex &amp; bitwise
+        </button>
+        <button role="tab" aria-selected={tab === "quant"} className={tab === "quant" ? "active" : ""} onClick={() => setTab("quant")}>
+          Probability &amp; quant
+        </button>
+      </div>
+      {tab === "arithmetic" ? <ArithmeticDrill /> : tab === "bits" ? <BitsDrill /> : <QuantDrill />}
+    </>
+  );
+}
+
+function ArithmeticDrill() {
   const { drillDefaults } = useAppSettings().settings;
   const [settings, setSettings] = useState<DrillSettings>(() => ({ ...structuredClone(ZETAMAC_DEFAULTS), ...drillDefaults }));
   const [phase, setPhase] = useState<Phase>({ kind: "setup" });
@@ -206,7 +230,7 @@ function Results({
   onAgain: () => void;
   onSetup: () => void;
 }) {
-  const { drillHistory } = useServices();
+  const { drillHistory, recall } = useServices();
   const [save, setSave] = useState<SaveState>({ kind: "saving" });
 
   // Saving is idempotent (keyed by record.id), so a StrictMode double effect is harmless.
@@ -215,6 +239,12 @@ function Results({
     (async () => {
       try {
         await drillHistory.save(record);
+        const now = new Date(record.startedAt);
+        await recall.addIfMissing(
+          record.attempts
+            .filter((a) => !a.correct)
+            .map((a) => createRecallItem({ id: `math-gym:arith:${a.text}`, source: { moduleId: "math-gym", ref: a.text }, front: `${a.text} = ?`, back: String(a.answer), tags: ["arithmetic"] }, now)),
+        );
         const history = await drillHistory.list();
         const key = settingsKey(record.settings);
         if (!cancelled) {

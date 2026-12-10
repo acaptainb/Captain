@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_RLC, type RlcParams, characteristics, checkNumber, exactAt, questionsFor, simulate, substepsPerStep, suggestedDuration, validateRlc } from "./rlc";
+import { DEFAULT_RLC, type RlcParams, characteristics, checkNumber, exactAt, frequencyResponse, questionsFor, simulate, substepsPerStep, suggestedDuration, validateRlc, waveSuperposition } from "./rlc";
 import { formatEng, parseEng } from "./units";
 
 const P = (over: Partial<RlcParams> = {}): RlcParams => ({ ...DEFAULT_RLC, ...over });
@@ -130,5 +130,17 @@ describe("engineering units", () => {
     expect(formatEng(2200, "Ω")).toBe("2.2 kΩ");
     expect(formatEng(0, "V")).toBe("0 V");
     expect(formatEng(-0.0123, "A")).toBe("-12.3 mA");
+  });
+});
+
+describe("AC frequency sweep and wave superposition", () => {
+  it("finds resonance peak near Q and exact 180-deg wave cancellation", () => {
+    const ac = frequencyResponse(DEFAULT_RLC);
+    expect(ac.frequencies).toHaveLength(121);
+    expect(ac.peakVc).toBeGreaterThanOrEqual(3);
+    expect(ac.bandwidthHz).toBeCloseTo(ac.f0 / characteristics(DEFAULT_RLC).Q, 6);
+
+    const cancel = waveSuperposition(1, 2, 1, 2, 180);
+    expect(cancel.sum.every((v) => Math.abs(v) < 1e-12)).toBe(true);
   });
 });

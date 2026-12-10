@@ -4,7 +4,7 @@ import { useServices } from "../../core/services";
 import { LineChart } from "../../shared/LineChart";
 import { MathText } from "../../shared/MathText";
 import type { PhysicsExperiment } from "./physics-store";
-import { DEFAULT_RLC, type Question, type RlcParams, type RlcSimulation, checkNumber, questionsFor, simulate, suggestedDuration, validateRlc } from "./rlc";
+import { DEFAULT_RLC, frequencyResponse, type Question, type RlcParams, type RlcSimulation, checkNumber, questionsFor, simulate, suggestedDuration, validateRlc, waveSuperposition } from "./rlc";
 import { formatEng, parseEng } from "./units";
 
 const newId = () => crypto.randomUUID();
@@ -65,7 +65,11 @@ $$\alpha = \frac{R}{2L},\qquad \omega_0 = \frac{1}{\sqrt{LC}},\qquad \zeta = \fr
 
 export function PhysicsLabView() {
   const { physics } = useServices();
+  const [tab, setTab] = useState<"step" | "ac" | "waves">("step");
   const [fields, setFields] = useState<Fields>(() => toFields(DEFAULT_RLC));
+  const [k1, setK1] = useState(2.0);
+  const [k2, setK2] = useState(2.5);
+  const [phaseDeg, setPhaseDeg] = useState(0);
   const [name, setName] = useState("");
   const [saved, setSaved] = useState<PhysicsExperiment[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -120,9 +124,57 @@ export function PhysicsLabView() {
   };
 
   const timeLabels = useMemo(() => sim?.t.map((t) => formatEng(t, "s")) ?? [], [sim]);
+  const ac = useMemo(() => (params ? frequencyResponse(params) : null), [params]);
+  const acLabels = useMemo(() => ac?.frequencies.map((f) => formatEng(f, "Hz")) ?? [], [ac]);
+  const waves = useMemo(() => waveSuperposition(1, k1, 1, k2, phaseDeg), [k1, k2, phaseDeg]);
+  const waveLabels = useMemo(() => waves.x.map((xi) => xi.toFixed(2)), [waves]);
 
   return (
     <>
+      <div className="tabs" role="tablist" aria-label="Physics experiment">
+        <button role="tab" type="button" aria-selected={tab === "step"} className={tab === "step" ? "active" : ""} onClick={() => setTab("step")}>
+          Step response (DC)
+        </button>
+        <button role="tab" type="button" aria-selected={tab === "ac"} className={tab === "ac" ? "active" : ""} onClick={() => setTab("ac")}>
+          AC frequency response
+        </button>
+        <button role="tab" type="button" aria-selected={tab === "waves"} className={tab === "waves" ? "active" : ""} onClick={() => setTab("waves")}>
+          Waves &amp; superposition
+        </button>
+      </div>
+      {tab === "waves" ? (
+        <section className="panel">
+          <h2>Wave interference &amp; beats</h2>
+          <p className="muted">Superposition y(x) = sin(2π·k₁·x) + sin(2π·k₂·x + φ) across x ∈ [0, 4]. Equal k with φ = 180° gives destructive cancellation; close k creates beats.</p>
+          <div className="form-grid three">
+            <label>
+              Wavenumber k₁ ({k1.toFixed(1)})
+              <input type="range" min={1} max={6} step={0.25} value={k1} onChange={(e) => setK1(Number(e.target.value))} />
+            </label>
+            <label>
+              Wavenumber k₂ ({k2.toFixed(1)})
+              <input type="range" min={1} max={6} step={0.25} value={k2} onChange={(e) => setK2(Number(e.target.value))} />
+            </label>
+            <label>
+              Phase φ ({phaseDeg}°)
+              <input type="range" min={0} max={360} step={15} value={phaseDeg} onChange={(e) => setPhaseDeg(Number(e.target.value))} />
+            </label>
+          </div>
+          <LineChart
+            title="Wave superposition y(x)"
+            dates={waveLabels}
+            series={[
+              { id: "sum", label: "y1 + y2", values: waves.sum, slot: 1 },
+              { id: "y1", label: "Wave 1", values: waves.y1, slot: 2 },
+              { id: "y2", label: "Wave 2", values: waves.y2, slot: 3 },
+            ]}
+            formatValue={(v) => v.toFixed(2)}
+            formatTick={(v) => v.toFixed(1)}
+            height={260}
+          />
+        </section>
+      ) : (
+      <>
       <section className="panel physics-setup">
         <h2>Series RLC circuit: step response</h2>
         <p className="muted">
@@ -156,7 +208,34 @@ export function PhysicsLabView() {
         )}
       </section>
 
-      {sim && params && (
+      {tab === "ac" && ac ? (
+        <section className="panel">
+          <div className="kpi-row">
+            <Stat label="Resonant f₀" value={formatEng(ac.f0, "Hz")} />
+            <Stat label="Bandwidth Δf" value={ac.bandwidthHz > 0 ? formatEng(ac.bandwidthHz, "Hz") : "∞"} />
+            <Stat label="Peak |V_C / V_in|" value={ac.peakVc.toFixed(3)} />
+          </div>
+          <LineChart
+            title="AC Transfer magnitude |H(jω)| (Low-pass V_C & Bandpass V_R)"
+            dates={acLabels}
+            series={[
+              { id: "vc", label: "|V_C/V_in|", values: ac.gainVc, slot: 1 },
+              { id: "vr", label: "|V_R/V_in|", values: ac.gainVr, slot: 2 },
+            ]}
+            formatValue={(v) => v.toFixed(3)}
+            formatTick={(v) => v.toFixed(2)}
+            height={240}
+          />
+          <LineChart
+            title="Capacitor phase φ_C(f), degrees"
+            dates={acLabels}
+            series={[{ id: "ph", label: "Phase (°)", values: ac.phaseVcDeg, slot: 3 }]}
+            formatValue={(v) => `${v.toFixed(1)}°`}
+            formatTick={(v) => `${v.toFixed(0)}°`}
+            height={200}
+          />
+        </section>
+      ) : sim && params && (
         <>
           <section className="panel">
             <div className="kpi-row">
@@ -276,6 +355,8 @@ export function PhysicsLabView() {
           </ul>
         )}
       </section>
+      </>
+      )}
     </>
   );
 }

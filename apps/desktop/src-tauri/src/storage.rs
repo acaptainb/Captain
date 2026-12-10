@@ -37,6 +37,9 @@ pub const COLLECTIONS: &[&str] = &[
     "putnam-workspaces",
     "vault-notes",
     "chess-games",
+    "recall-items",
+    "mission-tasks",
+    "mission-plans",
     "app-settings",
     "jobs",
 ];

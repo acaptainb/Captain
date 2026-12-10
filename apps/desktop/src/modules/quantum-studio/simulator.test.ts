@@ -4,6 +4,7 @@ import {
   type Complex,
   type Op,
   PRESETS,
+  applyDepolarizingNoise,
   applyOp,
   basisLabel,
   blochVector,
@@ -167,5 +168,25 @@ describe("circuit editing helpers", () => {
     expect(formatAngle(0.5)).toBe("0.500");
     expect(opLabel({ gate: "Ry", target: 0, theta: Math.PI })).toBe("Ry(π)");
     expect(opLabel({ gate: "Tdg", target: 0 })).toBe("T†");
+  });
+});
+
+describe("quantum algorithm presets and noise", () => {
+  it("runs Deutsch-Jozsa, Grover |11>, Teleportation, and applies depolarizing noise", () => {
+    const grover = probabilities(evolve(PRESETS.find((p) => p.id === "grover-11")!.circuit).at(-1)!);
+    expect(grover[3]).toBeCloseTo(1, 10);
+
+    const dj = probabilities(evolve(PRESETS.find((p) => p.id === "deutsch-jozsa")!.circuit).at(-1)!);
+    // |q0=1, q1=0/1> -> basis indices 2 and 3 have 0.5 each (q0 is |1>)
+    expect(dj[2]! + dj[3]!).toBeCloseTo(1, 10);
+
+    const teleport = evolve(PRESETS.find((p) => p.id === "teleport-setup")!.circuit).at(-1)!;
+    // Target qubit q2 holds |+i> (y = +1) when coherently decoded.
+    const blochQ2 = blochVector(teleport, 3, 2);
+    expect(blochQ2.y).toBeCloseTo(1, 10);
+
+    const noisy = applyDepolarizingNoise([1, 0, 0, 0], 0.2);
+    expect(noisy[0]).toBeCloseTo(0.85, 10);
+    expect(noisy[1]).toBeCloseTo(0.05, 10);
   });
 });

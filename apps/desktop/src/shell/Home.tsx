@@ -1,14 +1,28 @@
+import { lazy, Suspense, useMemo } from "react";
 import type { CaptainModule } from "../core/module-contract";
 import { JobsPanel } from "./JobsPanel";
 
-export function Home({ modules, onOpen }: { modules: readonly CaptainModule[]; onOpen: (id: string) => void }) {
-  const available = modules.filter((m) => m.status !== "planned");
+const HomeDashboard = lazy(() => import("./HomeDashboard").then((m) => ({ default: m.HomeDashboard })));
+
+export function Home({
+  modules,
+  onOpen,
+  onReview,
+}: {
+  modules: readonly CaptainModule[];
+  onOpen: (id: string) => void;
+  onReview?: () => void;
+}) {
+  const available = useMemo(() => modules.filter((m) => m.status !== "planned"), [modules]);
   return (
     <div className="home">
       <header>
         <h1>Captain</h1>
         <p className="muted">Local-first personal learning and experimentation workstation. Nothing here needs a network connection.</p>
       </header>
+      <Suspense fallback={null}>
+        <HomeDashboard modules={available} onOpen={onOpen} onReview={onReview ?? (() => onOpen("math-gym"))} />
+      </Suspense>
       <section className="panel">
         <h2>Available now</h2>
         <div className="cards">
@@ -25,8 +39,7 @@ export function Home({ modules, onOpen }: { modules: readonly CaptainModule[]; o
       <section className="panel">
         <h2>Build status</h2>
         <p className="muted">
-          {available.length} of {modules.length} environments have a working slice. The rest are listed so the roadmap stays visible; they are
-          labelled <em>planned</em> and do nothing yet.
+          {available.length} of {modules.length} environments have interactive slices ready. Everything saves locally in your encrypted vault on desktop.
         </p>
       </section>
     </div>
