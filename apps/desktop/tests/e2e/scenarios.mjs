@@ -1302,7 +1302,7 @@ export const scenarios = [
     },
   },
   {
-    name: "mindscape: modes, session-only memory, honest local-AI offline status",
+    name: "mindscape: modes, session-only memory, isolated worlds, encrypted thread store & vault promotion",
     async run(page) {
       await page.clickButton("MINDSCAPE");
       await page.waitFor("document.querySelector('.mindscape')");
@@ -1310,10 +1310,19 @@ export const scenarios = [
       assert.match(await page.text(".mindscape .notice"), /Local AI offline/);
       await page.clickButton("Scenario Studio");
       assert.match(await page.text(".mindscape"), /Isolated fictional context/);
-      await page.fill(".mindscape-compose textarea", "Hello local companion");
+
+      // Disable Ephemeral toggle so messages save in the active store (never indexed by Search).
+      await page.click(".mindscape input[type=checkbox]");
+      await page.fill("input[aria-label='Scenario world name']", "Obsidian Spire");
+      await page.fill(".mindscape-compose textarea", "UniqueMindscapeSecretPhrase");
       await page.clickButton("Send");
       await page.waitFor("document.querySelector('.mindscape .errors')");
       assert.match(await page.text(".mindscape .errors"), /requires the Captain desktop app/);
+
+      // User turn is saved in thread list (never searchable unless promoted).
+      await page.waitFor("document.querySelectorAll('.mindscape-turn').length === 1");
+      await page.clickButton("Save to Knowledge Vault");
+      await page.waitFor("document.querySelector('.mindscape-notice')?.textContent.includes('Knowledge Vault')");
     },
   },
   {

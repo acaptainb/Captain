@@ -40,6 +40,7 @@ pub const COLLECTIONS: &[&str] = &[
     "recall-items",
     "mission-tasks",
     "mission-plans",
+    "mindscape-threads",
     "app-settings",
     "jobs",
 ];

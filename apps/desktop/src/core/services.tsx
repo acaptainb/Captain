@@ -12,6 +12,7 @@ import { type ChessStore, MemoryChessStore } from "../modules/chess-strategy/che
 import { MemoryVaultNotesStore, type VaultNotesStore } from "../modules/knowledge-vault/vault-store";
 import { MemoryMissionStore, type MissionStore, SqliteMissionStore } from "../shared/mission/mission-store";
 import { MemoryRecallStore, type RecallStore, SqliteRecallStore } from "../shared/recall/recall-store";
+import { MemoryMindscapeStore, type MindscapeStore, SqliteMindscapeStore } from "../modules/mindscape/mindscape-store";
 import { SqliteChessStore, SqliteCognitiveStore, SqliteDrillHistoryStore, SqlitePhysicsStore, SqlitePracticeStore, SqlitePutnamStore, SqliteQuantStore, SqliteQuantumStore, SqliteReaderStore, SqliteVaultNotesStore } from "./sqlite-stores";
 import { MEMORY_BACKEND, SQLITE_BACKEND, type StorageBackendInfo } from "./storage";
 import { MemorySettingsStore, type SettingsStore, SqliteSettingsStore } from "./app-settings";
@@ -43,6 +44,7 @@ export interface CaptainServices {
   chess: ChessStore;
   recall: RecallStore;
   mission: MissionStore;
+  mindscape: MindscapeStore;
   settings: SettingsStore;
   jobs: JobManager;
   /** Library-wide search over saved, non-sensitive items (D-048). */
@@ -65,6 +67,7 @@ function withLookup(storage: StorageBackendInfo, stores: Stores): CaptainService
     "cognitive-training": stores.cognitive,
     "knowledge-vault": stores.vaultNotes,
     "chess-strategy": stores.chess,
+    mindscape: stores.mindscape,
   };
   return { storage, ...stores, backendFor: (id) => byModule[id]?.backend ?? null };
 }
@@ -92,6 +95,7 @@ export function createBrowserServices(): CaptainServices {
     chess,
     recall: new MemoryRecallStore(),
     mission: new MemoryMissionStore(),
+    mindscape: new MemoryMindscapeStore(),
     settings: new MemorySettingsStore(),
     jobs: new JobManager(new MemoryJobStore(), browserWorkerFactory),
     search: new MemorySearchService({
@@ -129,6 +133,7 @@ export function createDesktopServices(): CaptainServices {
     chess: new SqliteChessStore(),
     recall: new SqliteRecallStore(),
     mission: new SqliteMissionStore(),
+    mindscape: new SqliteMindscapeStore(),
     settings: new SqliteSettingsStore(),
     jobs: new JobManager(new SqliteJobStore(), browserWorkerFactory),
     search: new SqliteSearchService(tauriInvoke as Invoke),

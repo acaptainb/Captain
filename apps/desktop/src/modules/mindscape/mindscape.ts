@@ -1,12 +1,12 @@
 /**
- * MINDSCAPE — Private local companion (doc 03 §13, sprint item 11).
+ * MINDSCAPE — Private local companion (doc 03 §13, sprint item 11, Sprint D).
  *
- * Pure conversation-mode definitions, system prompts, and session-only message
- * helpers. Session memory stays in memory only by default ("memory off by
- * default until permissions work"). Scenario Studio is explicitly separated
- * from personal context.
+ * Conversation modes, isolated Scenario Studio fictional worlds, encrypted
+ * thread records (excluded from Ctrl+K search and Research Assistant), JSON
+ * export, and explicit Knowledge Vault promotion helpers.
  */
 import type { AiMessage } from "../../core/ai";
+import type { VaultNoteDraft } from "../knowledge-vault/vault-notes";
 
 export type MindscapeMode = "freeflow" | "companion" | "scenario" | "focus" | "reflection";
 
@@ -72,11 +72,76 @@ export interface ChatTurn {
   model?: string;
 }
 
-export function buildMessages(mode: MindscapeMode, history: readonly ChatTurn[], userText: string): AiMessage[] {
+export interface ScenarioWorldSpec {
+  worldName?: string | null;
+  worldBrief?: string | null;
+}
+
+export interface MindscapeThread {
+  id: string;
+  mode: MindscapeMode;
+  title: string;
+  /** Fictional world isolation metadata when mode === "scenario". */
+  worldName?: string | null;
+  worldBrief?: string | null;
+  turns: ChatTurn[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function deriveThreadTitle(mode: MindscapeMode, firstMessage: string, worldName?: string | null): string {
+  const cleanWorld = worldName?.trim();
+  if (mode === "scenario" && cleanWorld) return cleanWorld.slice(0, 60);
+  const firstLine = firstMessage.trim().split(/\r?\n/)[0]?.trim() ?? "";
+  if (firstLine) return firstLine.slice(0, 60);
+  return `${modeSpec(mode).label} session`;
+}
+
+export function buildMessages(
+  mode: MindscapeMode,
+  history: readonly ChatTurn[],
+  userText: string,
+  scenarioWorld?: ScenarioWorldSpec,
+): AiMessage[] {
   const spec = modeSpec(mode);
+  let systemPrompt = spec.systemPrompt;
+  if (spec.fictional && scenarioWorld) {
+    const world = scenarioWorld.worldName?.trim();
+    const brief = scenarioWorld.worldBrief?.trim();
+    if (world || brief) {
+      systemPrompt += `\n\nActive isolated fictional world: ${world || "Untitled world"}.${brief ? `\nWorld premise & constraints: ${brief}` : ""}`;
+    }
+  }
   return [
-    { role: "system", content: spec.systemPrompt },
+    { role: "system", content: systemPrompt },
     ...history.map((t) => ({ role: t.role, content: t.content })),
     { role: "user", content: userText },
   ];
+}
+
+export function exportThreadJson(thread: MindscapeThread): string {
+  return JSON.stringify(
+    {
+      format: "captain-mindscape-thread-v1",
+      ...thread,
+    },
+    null,
+    2,
+  );
+}
+
+export function promoteTurnToVaultNoteDraft(
+  mode: MindscapeMode,
+  content: string,
+  threadTitle: string,
+): VaultNoteDraft {
+  const spec = modeSpec(mode);
+  const cleanTitle = (threadTitle.trim() || `${spec.label} insight`).slice(0, 140);
+  return {
+    title: spec.fictional ? `[Fictional] ${cleanTitle}` : cleanTitle,
+    folder: spec.fictional ? "Creative" : "Insights",
+    tags: `mindscape, ${mode}${spec.fictional ? ", fictional" : ""}`,
+    body: content.trim(),
+    sourceUrl: "",
+  };
 }

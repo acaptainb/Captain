@@ -71,7 +71,7 @@ describe("search sources", () => {
   });
 
   it("are not defined for sensitive or free-form collections", () => {
-    for (const c of ["cp-attempts", "drill-sessions", "cognitive-sessions", "app-settings", "jobs", "putnam-workspaces", "reader-positions", "reader-bookmarks", "reader-highlights", "recall-items", "mission-tasks", "mission-plans"]) expect(searchSourceFor(c)).toBeUndefined();
+    for (const c of ["cp-attempts", "drill-sessions", "cognitive-sessions", "app-settings", "jobs", "putnam-workspaces", "reader-positions", "reader-bookmarks", "reader-highlights", "recall-items", "mission-tasks", "mission-plans", "mindscape-threads"]) expect(searchSourceFor(c)).toBeUndefined();
   });
 
   it("indexes reader books (extracting epub block text) and putnam problems without leaking topics", () => {

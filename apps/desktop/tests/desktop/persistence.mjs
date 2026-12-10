@@ -355,6 +355,31 @@ try {
     step(`cp runner verified (python ${cpRes.passedCount}/${cpRes.totalCount} in ${cpRes.verdicts[0]?.runtimeMs ?? 0} ms)`);
   }
 
+  // MINDSCAPE encrypted SQLCipher thread persistence must stay excluded from Search.
+  await page.eval(`(async () => {
+    await window.__TAURI_INTERNALS__.invoke('record_put', {
+      collection: 'mindscape-threads',
+      id: 'ms-desktop-1',
+      sortKey: '2026-12-10T01:00:00Z',
+      data: JSON.stringify({
+        id: 'ms-desktop-1',
+        mode: 'scenario',
+        title: 'Whispering Harbor',
+        worldName: 'Whispering Harbor',
+        worldBrief: 'Fictional test',
+        turns: [{ id: 't1', role: 'user', content: 'UltraPrivateMindscapeToken991' }],
+        createdAt: '2026-12-10T01:00:00Z',
+        updatedAt: '2026-12-10T01:00:00Z'
+      }),
+      search: null
+    });
+  })()`);
+  const leakHits = await page.eval("window.__TAURI_INTERNALS__.invoke('search', { query: 'UltraPrivateMindscapeToken991', limit: 10 })");
+  assert.equal(leakHits.length, 0, "MINDSCAPE threads must never appear in FTS5 search");
+  const msRows = await page.eval("window.__TAURI_INTERNALS__.invoke('record_list', { collection: 'mindscape-threads', descending: true, limit: null })");
+  assert.equal(msRows.length, 1, "MINDSCAPE thread saved encrypted in SQLCipher");
+  step("mindscape: encrypted SQLCipher thread persisted and excluded from FTS5 search");
+
   assert.deepEqual(page.consoleProblems, [], "no console errors or warnings");
   await crash();
   console.log("\ndesktop persistence: all checks passed");
